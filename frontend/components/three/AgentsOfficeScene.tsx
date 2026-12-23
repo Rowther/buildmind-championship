@@ -10,6 +10,8 @@ export type OfficeAgent = {
   name: string;
   kind: string;
   state: string;
+  is_temporary?: boolean;
+  current_activity?: string | null;
   purpose?: string;
   owner_name?: string | null;
   last_task_summary?: { summary?: string } | null;
@@ -523,12 +525,12 @@ function AgentFigure({
       {/* Status base ring */}
       <mesh ref={ringRef} position={[0, 0.022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.31, selected ? 0.39 : 0.355, 48]} />
-        <meshBasicMaterial color={selected ? "#1e2a31" : color} transparent opacity={selected ? 0.92 : working || waiting ? 0.78 : 0.4} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={selected ? "#1e2a31" : agent.is_temporary ? "#2f8ab8" : color} transparent opacity={selected ? 0.92 : agent.is_temporary ? 0.88 : working || waiting ? 0.78 : 0.4} side={THREE.DoubleSide} />
       </mesh>
-      {working && (
+      {(working || agent.is_temporary) && (
         <mesh ref={orbitRef} position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.42, 0.455, 32, 1, 0, Math.PI * 0.75]} />
-          <meshBasicMaterial color={color} transparent opacity={0.95} side={THREE.DoubleSide} />
+          <meshBasicMaterial color={agent.is_temporary ? "#2f8ab8" : color} transparent opacity={0.95} side={THREE.DoubleSide} />
         </mesh>
       )}
 
@@ -966,25 +968,36 @@ export default function AgentsOfficeScene({
 
       {/* Top-left live telemetry HUD */}
       <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2 rounded-lg border border-white/60 bg-white/80 px-3 py-1.5 text-[11px] shadow-sm backdrop-blur-md">
-        <span className="h-2 w-2 rounded-full bg-[#5d7344]" />
+        <span className={`h-2 w-2 rounded-full ${workingCount > 0 ? "animate-pulse bg-[#2f6b8a]" : "bg-[#5d7344]"}`} />
         <span className="font-semibold text-[#1e2a31]">{projectCode}</span>
         <span className="text-[#8a948c]">|</span>
         <span className="text-[#4a5552]">{agents.length} agents</span>
+        {agents.some((a) => a.is_temporary) && (
+          <span className="font-medium text-[#2f8ab8]">· {agents.filter((a) => a.is_temporary).length} temp</span>
+        )}
         {workingCount > 0 && <span className="font-medium text-[#2f6b8a]">· {workingCount} working</span>}
         {waitingCount > 0 && <span className="font-medium text-[#c88a3b]">· {waitingCount} awaiting approval</span>}
       </div>
 
       {/* Top-right zero-portal DOM hover/selection card */}
       {hudAgent && (
-        <div className="pointer-events-none absolute right-3 top-3 max-w-[240px] rounded-lg border border-white/60 bg-white/90 px-3 py-2 text-[11px] shadow-md backdrop-blur-md">
+        <div className="pointer-events-none absolute right-3 top-3 max-w-[260px] rounded-lg border border-white/60 bg-white/92 px-3 py-2 text-[11px] shadow-md backdrop-blur-md">
           <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: STATE_COLOR[hudAgent.state] || STATE_COLOR.idle }} />
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: hudAgent.is_temporary ? "#2f8ab8" : STATE_COLOR[hudAgent.state] || STATE_COLOR.idle }} />
             <p className="truncate font-semibold text-[#1e2a31]">{hudAgent.name}</p>
+            {hudAgent.is_temporary && (
+              <span className="shrink-0 rounded bg-[#e3f2f8] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#246685]">Temp</span>
+            )}
           </div>
           <p className="mt-0.5 text-[10px] capitalize text-[#5d6864]">
             {hudAgent.state.replace(/_/g, " ")} · {hudAgent.kind}
           </p>
-          {hudAgent.last_task_summary?.summary && (
+          {hudAgent.current_activity && (
+            <p className="mt-1 line-clamp-2 text-[10px] font-medium text-[#2f6b8a]">
+              Now: {hudAgent.current_activity}
+            </p>
+          )}
+          {!hudAgent.current_activity && hudAgent.last_task_summary?.summary && (
             <p className="mt-1 line-clamp-2 text-[10px] text-[#6d7673]">{hudAgent.last_task_summary.summary}</p>
           )}
         </div>

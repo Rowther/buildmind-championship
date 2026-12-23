@@ -373,12 +373,25 @@ def office_state(ctx: dict = require(Cap.OFFICE_VIEW)) -> dict:
             state = "failed"
         elif latest_task and latest_task.finished_at and (utcnow() - latest_task.finished_at).total_seconds() < 120:
             state = "collaborating"
+        cfg = agent.config or {}
+        is_temp = bool(cfg.get("is_temporary"))
+        # Hide temp agents retired more than 15 minutes ago so the 3D floor stays tidy
+        if is_temp and agent.status == AgentStatus.RETIRED and latest_task and latest_task.finished_at:
+            if (utcnow() - latest_task.finished_at).total_seconds() > 900:
+                continue
+        current_activity = None
+        if running > 0 and latest_task is not None:
+            res = latest_task.result if isinstance(latest_task.result, dict) else {}
+            payload = latest_task.payload or {}
+            current_activity = str(res.get("current_step") or payload.get("goal") or payload.get("message") or payload.get("request") or "Working…")[:120]
         visible_agents.append(
             {
                 "id": str(agent.id),
                 "kind": agent.kind.value,
                 "name": agent.name,
                 "purpose": agent.purpose,
+                "is_temporary": is_temp,
+                "current_activity": current_activity,
                 "owner_user_id": str(agent.owner_user_id) if agent.owner_user_id else None,
                 "owner_name": agent.owner_user.full_name if agent.owner_user else None,
                 "state": state,

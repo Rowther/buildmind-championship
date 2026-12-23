@@ -855,6 +855,25 @@ def create_certificate(payload: dict, ctx: dict = require(Cap.PAYMENTS_CREATE)) 
             evidence=[],
         )
         certificate.approval_request_id = approval.id
+    try:
+        from app.services import agents as agents_service
+
+        agents_service.enqueue_autonomous_mission(
+            db,
+            project_id=project.id,
+            trigger="ipc_submitted",
+            ref_id=str(certificate.id),
+            actor_user_id=user.id,
+            goal=(
+                f"Payment certificate {certificate.certificate_number} was submitted (net {certificate.net_payable} {certificate.currency}, "
+                f"{len(certificate.flags or [])} initial flag(s)). Reconcile it against approved WIRs, BOQ revisions, and contract rules. "
+                "Spawn a temporary auditor or delegate to Payment Certificate Auditor if discrepancies exist, "
+                "draft an itemized IPC counter-certification memo for human review, and create any needed follow-up task."
+            ),
+            metadata={"certificate_id": str(certificate.id), "certificate_number": certificate.certificate_number},
+        )
+    except Exception:
+        pass
     events_service.record_event(
         db,
         project_id=project.id,

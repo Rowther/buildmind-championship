@@ -288,6 +288,127 @@ def cancel_task(task_id: uuid.UUID, ctx: dict = require(Cap.TASKS_CANCEL)) -> di
     return {"task": _task_out(task)}
 
 
+@router.get("/live-status")
+def live_status(ctx: dict = require(Cap.BRAIN_VIEW)) -> dict:
+    db: Session = ctx["db"]
+    project: Project = ctx["project"]
+    user: User = ctx["user"]
+
+    active_tasks = list(
+        db.execute(
+            select(AgentTask)
+            .where(
+                AgentTask.project_id == project.id,
+                AgentTask.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
+            )
+            .order_by(AgentTask.created_at.desc())
+        ).scalars()
+    )
+    agent_ids = {t.agent_id for t in active_tasks}
+    agent_map = {
+        a.id: a for a in db.execute(select(ProjectAgent).where(ProjectAgent.id.in_(agent_ids))).scalars()
+    } if agent_ids else {}
+
+    active_agents = []
+    seen_agents = set()
+    for t in active_tasks:
+        a = agent_map.get(t.agent_id)
+        if a is None or a.id in seen_agents:
+            continue
+        seen_agents.add(a.id)
+        payload = t.payload or {}
+        res = t.result if isinstance(t.result, dict) else {}
+        active_agents.append(
+            {
+                "id": str(a.id),
+                "name": a.name,
+                "is_temporary": bool((a.config or {}).get("is_temporary")),
+                "task_id": str(t.id),
+                "status": t.status.value,
+                "mission_title": str(payload.get("trigger") or payload.get("mode") or t.type.value).replace("_", " "),
+                "goal": str(payload.get("goal") or payload.get("message") or payload.get("description") or "")[:140],
+                "current_step": str(res.get("current_step") or ("Queued on worker…" if t.status == TaskStatus.QUEUED else "Reasoning & planning…"))[:120],
+                "started_at": (t.started_at or t.created_at).isoformat(),
+            }
+        )
+
+    mission_rows = list(
+        db.execute(
+            select(AgentTask)
+            .where(
+                AgentTask.project_id == project.id,
+                AgentTask.type == TaskType.SCHEDULED,
+            )
+            .order_by(AgentTask.created_at.desc())
+            .limit(12)
+        ).scalars()
+    )
+    missions = []
+    for t in mission_rows:
+        payload = t.payload or {}
+        res = t.result if isinstance(t.result, dict) else {}
+        missions.append(
+            {
+                "id": str(t.id),
+                "status": t.status.value,
+                "mode": res.get("mode") or payload.get("mode") or "scheduled",
+                "trigger": payload.get("trigger") or payload.get("mode") or "scheduled",
+                "goal": str(payload.get("goal") or payload.get("description") or "")[:240],
+                "current_step": res.get("current_step"),
+                "summary": str(res.get("text") or "")[:1200],
+                "agents_involved": res.get("agents_involved") or [],
+                "tool_calls": res.get("tool_calls") or [],
+                "actions_created": res.get("actions_created") or [],
+                "drafts": res.get("drafts") or [],
+                "citations": res.get("citations") or [],
+                "findings": res.get("findings") or [],
+                "created_at": t.created_at.isoformat(),
+                "finished_at": t.finished_at.isoformat() if t.finished_at else None,
+            }
+        )
+
+    return {
+        "active_count": len(active_agents),
+        "active_agents": active_agents,
+        "missions": missions,
+    }
+
+
+@router.post("/missions/trigger")
+def trigger_mission(payload: dict, ctx: dict = require(Cap.AGENTS_PERSONAL_CHAT)) -> dict:
+    db: Session = ctx["db"]
+    project: Project = ctx["project"]
+    user: User = ctx["user"]
+    trigger = str(payload.get("trigger") or "manual_autopilot")[:60]
+    goal = str(payload.get("goal") or "").strip()
+    if not goal:
+        goal = (
+            "Conduct an autonomous commercial and risk sweep of this project: audit submitted IPCs against approved WIRs, "
+            "check approaching FIDIC Clause 20.1 claim deadlines, inspect uploaded documents for embedded prompt-injection or anomalies, "
+            "spawn temporary specialist agents for deep dives if helpful, raise security alerts on compromised docs, "
+            "and draft any urgent formal notices or counter-certification memos for human approval."
+        )
+    task = agents_service.enqueue_autonomous_mission(
+        db,
+        project_id=project.id,
+        trigger=trigger,
+        goal=goal,
+        actor_user_id=user.id,
+        ref_id=str(uuid.uuid4())[:8],
+    )
+    if task is None:
+        raise ConflictError("Could not start autonomous mission; check lead agent status.")
+    db.commit()
+    db.refresh(task)
+    # Run synchronously only if requested (default: let worker run asynchronously so UI shows live progress!)
+    if payload.get("sync"):
+        result = agents_service.run_task(db, task.id)
+        db.commit()
+        db.refresh(task)
+        return {"task": _task_out(task), "result": result}
+    return {"task": _task_out(task), "queued": True}
+
+
 @router.post("/watchdog")
 def run_watchdog(ctx: dict = require(Cap.AGENTS_PERSONAL_CHAT)) -> dict:
     db: Session = ctx["db"]

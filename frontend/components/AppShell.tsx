@@ -30,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [liveStatus, setLiveStatus] = useState<{ active_count: number; active_agents: any[] }>({ active_count: 0, active_agents: [] });
   const [navOpen, setNavOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
@@ -45,11 +46,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         .then((r) => active && setNotifications(r.notifications || []))
         .catch(() => undefined);
     };
+    const loadLive = () => {
+      api<{ active_count: number; active_agents: any[] }>("/agents/live-status", { projectId: project.id })
+        .then((r) => active && setLiveStatus({ active_count: r.active_count || 0, active_agents: r.active_agents || [] }))
+        .catch(() => undefined);
+    };
     loadNotes();
-    const timer = window.setInterval(loadNotes, 20000);
+    loadLive();
+    const notesTimer = window.setInterval(loadNotes, 20000);
+    const liveTimer = window.setInterval(loadLive, 3500);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      window.clearInterval(notesTimer);
+      window.clearInterval(liveTimer);
     };
   }, [project, pathname]);
 
@@ -161,6 +170,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="border-t border-line px-4 py-3">
+          <Link
+            href="/agents?tab=missions"
+            onClick={() => setNavOpen(false)}
+            className={`mb-2.5 flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${
+              liveStatus.active_count > 0
+                ? "border-arctic bg-arctic/25 text-arctic-deep"
+                : "border-line bg-ivory/70 text-muted hover:bg-ivory"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                liveStatus.active_count > 0 ? "animate-pulse bg-[#2f6b8a]" : "bg-[#8b9a94]"
+              }`}
+            />
+            <span className="truncate">
+              {liveStatus.active_count > 0
+                ? `${liveStatus.active_count} agent${liveStatus.active_count > 1 ? "s" : ""} working live`
+                : "Autopilot standing by"}
+            </span>
+          </Link>
           <p className="truncate text-sm font-medium">{user.full_name}</p>
           <p className="truncate text-xs text-muted">{user.email}</p>
           {user.is_platform_admin && (
@@ -181,7 +210,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <span className="text-sm font-semibold">BuildMind</span>
         </header>
-        <main className="scroll-thin min-w-0 flex-1 overflow-x-hidden p-4 lg:p-8">{children}</main>
+        <main className="scroll-thin min-w-0 flex-1 overflow-x-hidden p-4 lg:p-8">
+          {liveStatus.active_count > 0 && (
+            <Link
+              href="/agents?tab=missions"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-arctic bg-white px-4 py-2.5 text-xs shadow-sm transition-colors hover:bg-arctic/10"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#2f6b8a]" />
+                <span className="shrink-0 font-semibold text-arctic-deep">
+                  {liveStatus.active_count} AI agent{liveStatus.active_count > 1 ? "s" : ""} working
+                </span>
+                <span className="truncate text-muted">
+                  {liveStatus.active_agents
+                    .map((a) => `${a.is_temporary ? "[TEMP] " : ""}${a.name}: ${a.current_step}`)
+                    .join("  ·  ")}
+                </span>
+              </div>
+              <span className="shrink-0 font-medium text-arctic-deep">View live mission →</span>
+            </Link>
+          )}
+          {children}
+        </main>
       </div>
 
       {newProjectOpen && (

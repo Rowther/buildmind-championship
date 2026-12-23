@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/AppShell";
 import { useApi } from "@/lib/hooks";
@@ -24,16 +25,24 @@ const ALL_TOOLS: { key: string; label: string }[] = [
   { key: "propose_boq_adjustment", label: "Propose BOQ adjustments" },
   { key: "create_task", label: "Create follow-up tasks" },
   { key: "request_specialist", label: "Delegate to specialists" },
+  { key: "list_past_missions", label: "Read mission memory" },
+  { key: "spawn_temp_agent", label: "Spawn temporary sub-agents" },
+  { key: "draft_correspondence", label: "Draft notices & memos" },
+  { key: "raise_security_alert", label: "Flag security alerts" },
 ];
 
 export default function AgentsPage() {
   const { project } = useProject();
+  const searchParams = useSearchParams();
   const { data, loading, reload } = useApi<any>("/agents", undefined, { deps: [project?.id] });
   const { data: templates } = useApi<any>("/agents/templates", undefined, { deps: [project?.id] });
   const { data: taskData, reload: reloadTasks } = useApi<any>("/agents/tasks", { mine: true }, { deps: [project?.id] });
+  const { data: liveData, reload: reloadLive } = useApi<any>("/agents/live-status", undefined, { deps: [project?.id] });
 
+  const [tab, setTab] = useState<"chat" | "missions">(searchParams.get("tab") === "missions" ? "missions" : "chat");
   const [selected, setSelected] = useState<any>(null);
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
+  const [viewDraft, setViewDraft] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [watchdogResult, setWatchdogResult] = useState<any>(null);
@@ -42,6 +51,23 @@ export default function AgentsPage() {
   const personal = agents.filter((a) => a.kind === "personal");
   const specialists = agents.filter((a) => a.kind === "specialist");
   const tasks: any[] = taskData?.tasks || [];
+  const activeCount: number = liveData?.active_count || 0;
+  const activeAgents: any[] = liveData?.active_agents || [];
+  const missions: any[] = liveData?.missions || [];
+
+  useEffect(() => {
+    if (searchParams.get("tab") === "missions") setTab("missions");
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!project) return;
+    const intervalMs = activeCount > 0 ? 2500 : 8000;
+    const timer = window.setInterval(() => {
+      void reloadLive();
+      if (activeCount > 0) void reloadTasks();
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [project, activeCount, reloadLive, reloadTasks]);
 
   useEffect(() => {
     if (selected) {
@@ -82,7 +108,21 @@ export default function AgentsPage() {
     try {
       const res = await api<any>("/agents/watchdog", { method: "POST", projectId: project!.id });
       setWatchdogResult(res.result || null);
-      await reloadTasks();
+      await Promise.all([reloadTasks(), reloadLive()]);
+    } catch (err: any) {
+      setMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function launchMission() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api<any>("/agents/missions/trigger", { method: "POST", projectId: project!.id, body: {} });
+      setTab("missions");
+      await Promise.all([reloadLive(), reloadTasks()]);
     } catch (err: any) {
       setMsg(err.message);
     } finally {
@@ -94,14 +134,17 @@ export default function AgentsPage() {
     <>
       <PageHeader
         title="Agents"
-        subtitle="Create custom AI specialists, define their purpose and instructions, and run autonomous audits with citations."
+        subtitle="Autonomous multi-agent commercial team that investigates on its own, spawns temporary specialists, and queues human-gated approvals."
         actions={
           <div className="flex flex-wrap gap-2">
+            <button className="btn btn-olive" disabled={busy} onClick={launchMission}>
+              {busy ? "Launching…" : "Launch Autopilot Mission"}
+            </button>
             <button className="btn btn-ghost" disabled={busy} onClick={runWatchdog}>
-              {busy ? "Scanning…" : "Run Risk Watchdog"}
+              Risk Watchdog
             </button>
             <Link href="/office" className="btn btn-ghost">
-              View 3D Office
+              3D Office
             </Link>
             <button className="btn btn-primary" onClick={() => setModalMode("create")}>
               + New agent
@@ -219,11 +262,53 @@ export default function AgentsPage() {
           </Card>
         </div>
 
-        <div className="lg:col-span-2">
-          {selected ? (
+        <div className="space-y-4 lg:col-span-2">
+          <div className="flex items-center gap-2 rounded-xl border border-line bg-white p-1">
+            <button
+              type="button"
+              onClick={() => setTab("chat")}
+              className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === "chat" ? "bg-[#1e2a31] text-white" : "text-muted hover:text-ink"
+              }`}
+            >
+              Agent Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("missions")}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === "missions" ? "bg-[#1e2a31] text-white" : "text-muted hover:text-ink"
+              }`}
+            >
+              <span>Autonomous Missions</span>
+              {activeCount > 0 ? (
+                <span className="rounded-full bg-[#2f6b8a] px-2 py-0.5 text-[10px] font-bold text-white">
+                  {activeCount} live
+                </span>
+              ) : missions.length > 0 ? (
+                <span className="rounded-full bg-ivory px-2 py-0.5 text-[10px] font-semibold text-muted">
+                  {missions.length}
+                </span>
+              ) : null}
+            </button>
+          </div>
+
+          {tab === "missions" ? (
+            <MissionsPanel
+              activeCount={activeCount}
+              activeAgents={activeAgents}
+              missions={missions}
+              busy={busy}
+              onLaunch={launchMission}
+              onViewDraft={setViewDraft}
+            />
+          ) : selected ? (
             <ChatPanel
               agent={selected}
-              onTask={reloadTasks}
+              onTask={() => {
+                reloadTasks();
+                void reloadLive();
+              }}
               onEdit={() => setModalMode("edit")}
             />
           ) : (
@@ -233,6 +318,8 @@ export default function AgentsPage() {
           )}
         </div>
       </div>
+
+      {viewDraft && <DraftModal draft={viewDraft} onClose={() => setViewDraft(null)} />}
 
       {modalMode && (
         <AgentFormModal
@@ -680,6 +767,201 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
           was generated by your configured LLM or deterministic extractive fallback.
         </p>
       </Card>
+    </div>
+  );
+}
+
+function MissionsPanel({
+  activeCount,
+  activeAgents,
+  missions,
+  busy,
+  onLaunch,
+  onViewDraft,
+}: {
+  activeCount: number;
+  activeAgents: any[];
+  missions: any[];
+  busy: boolean;
+  onLaunch: () => void;
+  onViewDraft: (d: any) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {activeCount > 0 && (
+        <div className="rounded-xl border border-arctic bg-arctic/20 p-4">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#2f6b8a]" />
+            <p className="text-sm font-semibold text-arctic-deep">
+              {activeCount} agent{activeCount > 1 ? "s" : ""} actively working right now
+            </p>
+          </div>
+          <ul className="mt-2.5 space-y-1.5">
+            {activeAgents.map((a) => (
+              <li key={a.task_id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white/80 px-3 py-2 text-xs">
+                <span className="font-semibold text-ink">{a.name}</span>
+                {a.is_temporary && <Badge tone="arctic">temp</Badge>}
+                <span className="text-muted">· {a.current_step}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <Card
+        title="Autonomous Missions Inbox"
+        subtitle="Event-driven missions started automatically on document uploads, IPC submissions, and risk sweeps — no prompt needed."
+        actions={
+          <button type="button" className="btn btn-olive !px-3 !py-1.5 text-xs" disabled={busy} onClick={onLaunch}>
+            {busy ? "Starting…" : "Launch sweep"}
+          </button>
+        }
+      >
+        {missions.length === 0 ? (
+          <Empty>No autonomous missions yet. Upload a document, submit an IPC, or click “Launch sweep” to watch the team work hands-free.</Empty>
+        ) : (
+          <div className="space-y-3">
+            {missions.map((m) => (
+              <div key={m.id} className="rounded-xl border border-line bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone="arctic">{String(m.trigger).replace(/_/g, " ")}</Badge>
+                    <StatusBadge value={m.status} />
+                    {Array.isArray(m.tool_calls) && m.tool_calls.length > 0 && (
+                      <Badge tone="olive">{m.tool_calls.length} tool(s)</Badge>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-muted">{when(m.created_at)}</span>
+                </div>
+
+                {m.goal && <p className="mt-2 text-xs font-medium text-muted">Goal: {m.goal}</p>}
+
+                {Array.isArray(m.agents_involved) && m.agents_involved.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted">Team:</span>
+                    {m.agents_involved.map((name: string, i: number) => (
+                      <Badge key={i} tone={name.toLowerCase().includes("temp") ? "arctic" : "neutral"}>
+                        {name}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
+                {m.status === "running" && m.current_step && (
+                  <p className="mt-2 text-xs font-medium text-[#2f6b8a]">Working: {m.current_step}</p>
+                )}
+
+                {m.summary && (
+                  <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-ink">{m.summary}</p>
+                )}
+
+                {Array.isArray(m.actions_created) && m.actions_created.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {m.actions_created.map((act: any, idx: number) => (
+                      <Badge
+                        key={idx}
+                        tone={
+                          act.type === "security_alert"
+                            ? "danger"
+                            : act.type === "approval_request"
+                              ? "warn"
+                              : act.type === "temp_agent"
+                                ? "arctic"
+                                : "olive"
+                        }
+                      >
+                        {String(act.type).replace(/_/g, " ")}: {String(act.label || "").slice(0, 48)}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+
+                {Array.isArray(m.drafts) && m.drafts.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2 border-t border-line/60 pt-2.5">
+                    {m.drafts.map((d: any) => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        className="btn btn-ghost !px-3 !py-1 text-xs"
+                        onClick={() => onViewDraft(d)}
+                      >
+                        View draft: {d.subject}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {Array.isArray(m.tool_calls) && m.tool_calls.length > 0 && (
+                  <details className="mt-3 rounded-lg border border-line/70 bg-ivory/60 px-2.5 py-1.5 text-[11px]">
+                    <summary className="cursor-pointer font-medium text-ink">
+                      Execution trace ({m.tool_calls.length} tool call(s))
+                    </summary>
+                    <ul className="mt-1.5 space-y-1">
+                      {m.tool_calls.map((tc: any, idx: number) => (
+                        <li key={idx} className="flex flex-wrap items-center gap-1.5 text-muted">
+                          <Badge tone={tc.status === "ok" ? "olive" : tc.status === "denied" ? "warn" : "danger"}>
+                            {tc.tool}
+                          </Badge>
+                          <span>{tc.summary}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function DraftModal({ draft, onClose }: { draft: any; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyBody() {
+    try {
+      await navigator.clipboard.writeText(`${draft.subject}\nTo: ${draft.recipient}\n\n${draft.body}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1e2a31]/40 p-4 backdrop-blur-xs">
+      <div className="card max-h-[85vh] w-full max-w-2xl overflow-y-auto p-6 shadow-xl">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+          <div>
+            <Badge tone="warn">Draft · Awaiting human signature</Badge>
+            <h3 className="mt-2 text-base font-semibold text-ink">{draft.subject}</h3>
+            <p className="text-xs text-muted">To: {draft.recipient} · Type: {String(draft.doc_type).replace(/_/g, " ")}</p>
+          </div>
+          <button type="button" className="btn btn-ghost !px-2.5 !py-1 text-xs" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {Array.isArray(draft.reference_codes) && draft.reference_codes.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {draft.reference_codes.map((rc: string, i: number) => (
+              <Badge key={i} tone="neutral">{rc}</Badge>
+            ))}
+          </div>
+        )}
+        <pre className="mt-4 whitespace-pre-wrap rounded-lg border border-line bg-ivory/60 p-4 font-sans text-sm leading-relaxed text-ink">
+          {draft.body}
+        </pre>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" className="btn btn-ghost text-xs" onClick={copyBody}>
+            {copied ? "Copied!" : "Copy text"}
+          </button>
+          <button type="button" className="btn btn-primary text-xs" onClick={() => window.print()}>
+            Print / Save PDF
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

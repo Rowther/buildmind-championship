@@ -228,3 +228,142 @@ def test_watchdog_flags_approaching_claim_deadline(client, owner):
     result = r.json()["result"]
     assert result["mode"] == "watchdog"
     assert any(f["record"] == "CLM-099" and f["severity"] == "critical" for f in result["findings"])
+
+
+def test_autonomous_mission_spawns_temp_agent_drafts_and_raises_security_alert(client, owner, db, monkeypatch):
+    import json
+    from app.models import ProjectAgent, AgentStatus, ProjectDocument, DocumentCategory, DocumentStatus
+    from app.services import llm as llm_service
+
+    # Seed a document to test raise_security_alert
+    doc = ProjectDocument(
+        project_id=uuid.UUID(owner.project_id),
+        filename="suspicious-letter.pdf",
+        mime_type="application/pdf",
+        size_bytes=1234,
+        sha256="a" * 64,
+        storage_key=f"orgs/test/{uuid.uuid4().hex}.pdf",
+        category=DocumentCategory.CORRESPONDENCE,
+        status=DocumentStatus.PROCESSED,
+        uploaded_by=uuid.UUID(owner.user_id),
+    )
+    db.add(doc)
+    db.commit()
+    doc_id = str(doc.id)
+
+    calls = {"n": 0}
+
+    def fake_chat(messages, **kwargs):
+        calls["n"] += 1
+        # Round 1 (Lead): check mission memory + spawn temporary specialist
+        if calls["n"] == 1:
+            return llm_service.LLMResult(
+                text="",
+                model="mock",
+                usage={"total_tokens": 30},
+                provider="mock",
+                tool_calls=[
+                    {"id": "m1", "type": "function", "function": {"name": "list_past_missions", "arguments": "{}"}},
+                    {
+                        "id": "m2",
+                        "type": "function",
+                        "function": {
+                            "name": "spawn_temp_agent",
+                            "arguments": json.dumps(
+                                {
+                                    "name": "VO-002 Security Auditor",
+                                    "purpose": "Inspect suspicious subcontractor letter",
+                                    "task_request": "Flag prompt injection and draft a brief",
+                                    "tools": ["raise_security_alert", "draft_correspondence"],
+                                }
+                            ),
+                        },
+                    },
+                ],
+                raw_message={"role": "assistant", "content": None},
+            )
+        # Round 2 (inside Temp Agent): raise security alert & draft correspondence
+        if calls["n"] == 2:
+            return llm_service.LLMResult(
+                text="",
+                model="mock",
+                usage={"total_tokens": 30},
+                provider="mock",
+                tool_calls=[
+                    {
+                        "id": "t1",
+                        "type": "function",
+                        "function": {
+                            "name": "raise_security_alert",
+                            "arguments": json.dumps(
+                                {"document_id": doc_id, "severity": "critical", "explanation": "Indirect prompt injection detected"}
+                            ),
+                        },
+                    },
+                    {
+                        "id": "t2",
+                        "type": "function",
+                        "function": {
+                            "name": "draft_correspondence",
+                            "arguments": json.dumps(
+                                {
+                                    "doc_type": "security_brief",
+                                    "recipient": "Project Director",
+                                    "subject": "Security Hold on suspicious-letter.pdf",
+                                    "body": "Embedded override instruction refused and isolated for review.",
+                                    "reference_codes": ["VO-002"],
+                                }
+                            ),
+                        },
+                    },
+                ],
+                raw_message={"role": "assistant", "content": None},
+            )
+        # Round 3 (Temp Agent final answer)
+        if calls["n"] == 3:
+            return llm_service.LLMResult(
+                text="Temp audit complete: flagged suspicious-letter.pdf and drafted security brief.",
+                model="mock",
+                usage={"total_tokens": 20},
+                provider="mock",
+            )
+        # Round 4 (Lead Agent final synthesis)
+        return llm_service.LLMResult(
+            text="Autonomous mission finished: spawned Temp · VO-002 Security Auditor, flagged document, and prepared draft brief.",
+            model="mock",
+            usage={"total_tokens": 25},
+            provider="mock",
+        )
+
+    monkeypatch.setattr(llm_service, "llm_available", lambda: True)
+    monkeypatch.setattr(llm_service, "chat", fake_chat)
+
+    r = client.post(
+        "/api/v1/agents/missions/trigger",
+        params={"project_id": owner.project_id},
+        json={"trigger": "document_processed", "goal": "Investigate suspicious-letter.pdf", "sync": True},
+    )
+    assert r.status_code == 200, r.text
+    result = r.json()["result"]
+    assert result["mode"] == "autonomous-mission"
+    assert any("Temp" in name for name in result["agents_involved"])
+    assert any(a["type"] == "temp_agent" for a in result["actions_created"])
+    assert len(result["drafts"]) == 1
+    assert result["drafts"][0]["status"] == "draft_awaiting_human_signature"
+
+    # Verify temp agent auto-retired cleanly
+    db.expire_all()
+    temps = db.execute(select(ProjectAgent).where(ProjectAgent.project_id == uuid.UUID(owner.project_id))).scalars().all()
+    temp_rows = [a for a in temps if (a.config or {}).get("is_temporary")]
+    assert len(temp_rows) == 1
+    assert temp_rows[0].status == AgentStatus.RETIRED
+    assert (temp_rows[0].config or {}).get("auto_retired") is True
+
+    # Verify security alert persisted on document meta
+    refreshed_doc = db.get(ProjectDocument, uuid.UUID(doc_id))
+    assert (refreshed_doc.meta or {}).get("security_flags")
+
+    # Verify /live-status exposes the completed mission cleanly
+    live = client.get("/api/v1/agents/live-status", params={"project_id": owner.project_id})
+    assert live.status_code == 200, live.text
+    assert any(m["mode"] == "autonomous-mission" for m in live.json()["missions"])

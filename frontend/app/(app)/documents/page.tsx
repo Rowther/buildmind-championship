@@ -235,6 +235,11 @@ export default function DocumentsPage() {
                     {d.meta?.duplicate_of && (
                       <span className="ml-2"><Badge tone="warn">duplicate</Badge></span>
                     )}
+                    {Array.isArray(d.meta?.security_flags) && d.meta.security_flags.length > 0 && (
+                      <span className="ml-2" title={d.meta.security_flags[d.meta.security_flags.length - 1]?.explanation || "AI flagged security anomaly"}>
+                        <Badge tone="danger">security alert</Badge>
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2 capitalize text-muted">{d.category}</td>
                   <td className="px-3 py-2"><StatusBadge value={d.status} /></td>
