@@ -1,0 +1,265 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { PageHeader } from "@/components/AppShell";
+import { useApi } from "@/lib/hooks";
+import { useProject } from "@/lib/project";
+import { api } from "@/lib/api";
+import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, when } from "@/components/ui";
+
+export default function ApprovalsPage() {
+  const { project } = useProject();
+  const [scope, setScope] = useState<"pending" | "all">("pending");
+  const path = scope === "pending" ? "/approvals/pending" : "/approvals";
+  const { data, error, loading, reload } = useApi<any>(path, undefined, { deps: [project?.id, scope] });
+  const [selected, setSelected] = useState<any>(null);
+
+  if (!project) return <PageHeader title="Approvals" subtitle="Select a project first." />;
+  const requests: any[] = data?.requests || [];
+
+  return (
+    <>
+      <PageHeader
+        title="Approvals"
+        subtitle="Role-based sequential chains with self-approval prevention, optimistic locking and immutable decisions."
+      />
+
+      <div className="mb-5 flex gap-2">
+        <button className={`btn ${scope === "pending" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope("pending")}>
+          Waiting on me
+        </button>
+        <button className={`btn ${scope === "all" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope("all")}>
+          All requests
+        </button>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card title={scope === "pending" ? "Waiting on you" : "All requests"} className="lg:col-span-2">
+          {error && <ErrorNote>{error}</ErrorNote>}
+          {loading && !data && <Spinner />}
+          {data && requests.length === 0 && <Empty>No approval requests.</Empty>}
+          <ul className="space-y-2">
+            {requests.map((r) => (
+              <li key={r.id}>
+                <button
+                  onClick={() => setSelected(r)}
+                  className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    selected?.id === r.id ? "border-arctic-deep bg-arctic/20" : "border-line hover:bg-ivory"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium">{r.title}</span>
+                    <StatusBadge value={r.status} />
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {r.request_type.replace(/_/g, " ")} · step {r.current_step} · {when(r.created_at)}
+                  </p>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <div className="lg:col-span-3">
+          {selected ? (
+            <ApprovalDetail request={selected} onChanged={async () => { await reload(); }} />
+          ) : (
+            <Card title="Select a request">
+              <Empty>Pick a request to see its chain, evidence and decision history.</Empty>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () => Promise<void> }) {
+  const { project } = useProject();
+  const [detail, setDetail] = useState<any>(null);
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setDetail(null);
+    setComment("");
+    setError(null);
+    setNotice(null);
+    api<any>(`/approvals/${request.id}`, { projectId: project!.id })
+      .then((res) => active && setDetail(res.request))
+      .catch((err) => active && setError(err.message));
+    return () => {
+      active = false;
+    };
+  }, [request.id, project]);
+
+  const r = detail || request;
+
+  async function decide(outcome: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api(`/approvals/${request.id}/decision`, {
+        projectId: project!.id,
+        body: { outcome, comment, record_version: r.record_version },
+      });
+      setNotice(`Decision recorded: ${outcome.replace(/_/g, " ")}.`);
+      setComment("");
+      await onChanged();
+      const res = await api<any>(`/approvals/${request.id}`, { projectId: project!.id });
+      setDetail(res.request);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function apply() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api<any>(`/approvals/${request.id}/apply`, { method: "POST", projectId: project!.id });
+      setNotice(res.revised_quantity ? `Applied. Revised quantity is now ${res.revised_quantity}.` : "Applied.");
+      await onChanged();
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card
+        title={r.title}
+        subtitle={`${r.request_type.replace(/_/g, " ")} · record version ${r.record_version}`}
+        actions={<StatusBadge value={r.status} />}
+      >
+        {r.description && <p className="text-sm text-muted">{r.description}</p>}
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-lg border border-line px-3 py-2.5">
+            <p className="label mb-1">Current step</p>
+            <p className="text-sm font-medium">
+              {r.current_step_name || "—"} <span className="text-muted">(step {r.current_step})</span>
+            </p>
+          </div>
+          <div className="rounded-lg border border-line px-3 py-2.5">
+            <p className="label mb-1">Submitted</p>
+            <p className="text-sm">{when(r.submitted_at || r.created_at)}</p>
+          </div>
+        </div>
+
+        {r.source_record_type && (
+          <div className="mt-3">
+            <Link
+              href={
+                ["variation", "payment_certificate", "boq_adjustment"].includes(r.source_record_type)
+                  ? "/commercial"
+                  : ["wir", "mir", "claim", "drawing"].includes(r.source_record_type)
+                    ? "/site"
+                    : "/dashboard"
+              }
+              className="text-xs font-medium text-arctic-deep hover:underline"
+            >
+              Open related {r.source_record_type.replace(/_/g, " ")} record →
+            </Link>
+          </div>
+        )}
+
+        {r.proposed_values && Object.keys(r.proposed_values).length > 0 && (
+          <div className="mt-4 rounded-lg border border-line bg-ivory px-3 py-2.5">
+            <p className="label mb-1">Proposed change</p>
+            <dl className="grid grid-cols-2 gap-1 text-sm">
+              {Object.entries(r.proposed_values).map(([k, v]) => (
+                <div key={k} className="contents">
+                  <dt className="capitalize text-muted">{k.replace(/_/g, " ")}</dt>
+                  <dd className="font-medium">{String(v)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Approval chain" subtitle="Sequential — each step unlocks the next">
+        {r.chain && r.chain.length > 0 ? (
+          <ol className="space-y-3">
+            {r.chain.map((step: any) => {
+              const decisions = (r.decisions || []).filter((d: any) => d.step_order === step.step_order);
+              const state = step.step_order < r.current_step ? "done" : step.step_order === r.current_step ? "current" : "queued";
+              return (
+                <li key={step.step_order} className="flex items-start gap-3">
+                  <span
+                    className={`mt-1 h-3 w-3 shrink-0 rounded-full ${
+                      state === "done" ? "bg-olive" : state === "current" ? "bg-arctic-deep" : "bg-line"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium">{step.name}</p>
+                      <Badge tone="neutral">{step.role_required.replace(/_/g, " ")}</Badge>
+                      {state === "current" && <Badge tone="arctic">current</Badge>}
+                    </div>
+                    {decisions.map((d: any, i: number) => (
+                      <p key={i} className="mt-1 text-xs text-muted">
+                        {d.outcome.replace(/_/g, " ")} by {d.reviewer_role.replace(/_/g, " ")} · {when(d.decided_at)}
+                        {d.comment ? ` — “${d.comment}”` : ""}
+                      </p>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <Empty>No chain configured.</Empty>
+        )}
+      </Card>
+
+      {(error || notice) && (
+        <div className="space-y-2">
+          {error && <ErrorNote>{error}</ErrorNote>}
+          {notice && <p className="rounded-lg border border-line bg-ivory px-3 py-2 text-sm">{notice}</p>}
+        </div>
+      )}
+
+      {r.can_review && ["submitted", "under_review", "changes_requested"].includes(r.status) && (
+        <Card title="Your decision" subtitle="A requester can never decide their own request">
+          <textarea
+            className="input min-h-24"
+            placeholder="Comment / rationale (optional, recorded immutably)"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn btn-olive" disabled={busy} onClick={() => decide("approve")}>
+              Approve
+            </button>
+            <button className="btn btn-ghost" disabled={busy} onClick={() => decide("request_changes")}>
+              Request changes
+            </button>
+            <button className="btn btn-ghost !text-[#8f2f2f]" disabled={busy} onClick={() => decide("reject")}>
+              Reject
+            </button>
+          </div>
+        </Card>
+      )}
+
+      {r.status === "approved" && (
+        <Card title="Apply approved change" subtitle="Applies the approved decision to the source record">
+          <button className="btn btn-primary" disabled={busy} onClick={apply}>
+            Apply to record
+          </button>
+        </Card>
+      )}
+    </div>
+  );
+}

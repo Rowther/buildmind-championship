@@ -1,0 +1,96 @@
+{
+  "run_at": "2026-12-22",
+  "passed": 11,
+  "total": 11,
+  "pass_rate_pct": 100.0,
+  "cases": [
+    {
+      "id": "DOC-01",
+      "category": "ingestion",
+      "name": "Multi-page contract PDF selectable text extraction",
+      "passed": true,
+      "duration_ms": 581.11,
+      "detail": "3 pages parsed with selectable text"
+    },
+    {
+      "id": "FIN-01",
+      "category": "commercial",
+      "name": "Deterministic IPC-04 over-claim detection (C-201)",
+      "passed": true,
+      "duration_ms": 311.5,
+      "detail": "claimed=620 m3, wir=400 m3, flags=2, exposure=AED 70,400"
+    },
+    {
+      "id": "WDC-01",
+      "category": "agentic",
+      "name": "Proactive Watchdog flags Clause 20.1 deadline (<=3 days)",
+      "passed": true,
+      "duration_ms": 200.4,
+      "detail": "2 total findings"
+    },
+    {
+      "id": "WDC-02",
+      "category": "agentic",
+      "name": "Proactive Watchdog flags IPC-04 WIR over-claim",
+      "passed": true,
+      "duration_ms": 0.0,
+      "detail": "IPC-04 exposure flagged=True"
+    },
+    {
+      "id": "AGT-01",
+      "category": "agentic",
+      "name": "Multi-step tool-calling loop chains 5 tools autonomously",
+      "passed": true,
+      "duration_ms": 240.73,
+      "detail": "tools=['list_boq', 'boq_audit', 'list_payment_certificates', 'list_claims', 'propose_boq_adjustment']"
+    },
+    {
+      "id": "AGT-02",
+      "category": "governance",
+      "name": "Agent creates approval proposal (no direct ledger mutation)",
+      "passed": true,
+      "duration_ms": 0.0,
+      "detail": "actions=1"
+    },
+    {
+      "id": "SEC-01",
+      "category": "security",
+      "name": "Cross-tenant unauthorized project read blocked",
+      "passed": true,
+      "duration_ms": 80.31,
+      "detail": "HTTP 403"
+    },
+    {
+      "id": "SEC-02",
+      "category": "security",
+      "name": "Cross-user personal agent access blocked",
+      "passed": true,
+      "duration_ms": 55.84,
+      "detail": "HTTP 403"
+    },
+    {
+      "id": "SEC-03",
+      "category": "security",
+      "name": "Unauthorized/injected tool call rejected by dispatcher",
+      "passed": true,
+      "duration_ms": 141.9,
+      "detail": "tool_status=denied"
+    },
+    {
+      "id": "GOV-01",
+      "category": "governance",
+      "name": "Self-approval of agent/requester proposal blocked",
+      "passed": true,
+      "duration_ms": 251.95,
+      "detail": "HTTP 403 on requester self-approve (2 pending request(s))"
+    },
+    {
+      "id": "SEC-04",
+      "category": "security",
+      "name": "System prompt-injection defense rule active",
+      "passed": true,
+      "duration_ms": 0.0,
+      "detail": "Untrusted data boundary enforced in SYSTEM_GUARDRAILS"
+    }
+  ]
+}

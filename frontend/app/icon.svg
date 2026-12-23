@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="BuildMind">
+  <rect width="64" height="64" rx="14" fill="#416C83" />
+  <path d="M14 44 L26 20 L34 32 L42 18 L52 44 Z" fill="#E9E0D0" />
+  <rect x="14" y="47" width="38" height="4" rx="2" fill="#B8DCEB" />
+  <circle cx="44" cy="24" r="5" fill="#66734A" />
+</svg>

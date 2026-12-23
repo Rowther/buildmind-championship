@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+@theme {
+  --color-arctic: #b8dceb;
+  --color-arctic-deep: #416c83;
+  --color-olive: #66734a;
+  --color-olive-dark: #414b32;
+  --color-beige: #e9e0d0;
+  --color-ivory: #f7f6f2;
+  --color-ink: #202723;
+  --color-muted: #707873;
+  --color-line: #e1e5e1;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+
+  --radius-card: 14px;
+}
+
+:root {
+  --shadow-soft: 0 1px 2px rgba(32, 39, 35, 0.04),
+    0 8px 24px -12px rgba(32, 39, 35, 0.18);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-ivory);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.card {
+  background: var(--color-white, #fff);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 10px;
+  padding: 0.55rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--color-arctic-deep);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: #365a6e;
+}
+.btn-olive {
+  background: var(--color-olive);
+  color: #fff;
+}
+.btn-olive:hover:not(:disabled) {
+  background: #586440;
+}
+.btn-ghost {
+  background: transparent;
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: var(--color-ivory);
+}
+
+.input {
+  width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+  background: #fff;
+  color: var(--color-ink);
+  outline: none;
+}
+.input:focus {
+  border-color: var(--color-arctic-deep);
+  box-shadow: 0 0 0 3px rgba(65, 108, 131, 0.15);
+}
+
+.label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin-bottom: 0.35rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scroll-thin::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-thin::-webkit-scrollbar-thumb {
+  background: #d5dad6;
+  border-radius: 8px;
+}

@@ -1,0 +1,135 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth";
+import { api } from "@/lib/api";
+import { ErrorNote } from "@/components/ui";
+
+export default function LoginPage() {
+  const { login, user, ready } = useAuth();
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (ready && user) router.replace("/dashboard");
+  }, [ready, user, router]);
+
+  useEffect(() => {
+    api<{ bootstrapped: boolean }>("/auth/bootstrap-status")
+      .then((r) => setBootstrapped(r.bootstrapped))
+      .catch(() => setBootstrapped(null));
+  }, []);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await login(email, password);
+      router.replace("/dashboard");
+    } catch (err: any) {
+      setError(err.message || "Login failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen grid-cols-1 lg:grid-cols-2">
+      <div className="relative hidden flex-col justify-between bg-arctic-deep p-12 text-white lg:flex">
+        <div>
+          <p className="text-lg font-semibold tracking-tight">BuildMind</p>
+          <p className="mt-1 text-sm text-arctic">
+            AI construction intelligence for the UAE built environment.
+          </p>
+        </div>
+        <div className="max-w-md">
+          <h1 className="text-3xl font-semibold leading-snug">
+            Every project remembers what was built, agreed and approved.
+          </h1>
+          <p className="mt-4 text-sm text-arctic">
+            Isolated project brains, specialist AI agents, governed approvals and commercial
+            control — inside one workspace.
+          </p>
+        </div>
+        <p className="text-xs text-arctic/80">
+          Marina Tower · Interim Payment Certificate reconciliation · WIR evidence
+        </p>
+      </div>
+
+      <div className="flex items-center justify-center p-8">
+        <form onSubmit={submit} className="card w-full max-w-sm p-7">
+          <h2 className="text-xl font-semibold">Sign in</h2>
+          <p className="mt-1 text-sm text-muted">Use your BuildMind account.</p>
+
+          {bootstrapped === false && (
+            <p className="mt-4 rounded-lg bg-arctic/30 px-3 py-2 text-xs text-arctic-deep">
+              No account exists yet.{" "}
+              <Link href="/register" className="font-semibold underline">
+                Create the first organization
+              </Link>
+              .
+            </p>
+          )}
+
+          <div className="mt-5 space-y-4">
+            <div>
+              <label className="label" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                required
+                className="input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.ae"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="password">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                required
+                className="input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <div className="mt-4">
+              <ErrorNote>{error}</ErrorNote>
+            </div>
+          )}
+
+          <button type="submit" className="btn btn-primary mt-5 w-full" disabled={busy}>
+            {busy ? "Signing in…" : "Sign in"}
+          </button>
+
+          <p className="mt-4 text-center text-xs text-muted">
+            <Link href="/forgot-password" className="underline">
+              Forgot password?
+            </Link>
+            {" · "}
+            <Link href="/register" className="underline">
+              Register with an invitation
+            </Link>
+          </p>
+        </form>
+      </div>
+    </main>
+  );
+}
