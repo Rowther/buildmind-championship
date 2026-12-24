@@ -337,7 +337,7 @@ def pending_for_user(db: Session, project: Project, user: User) -> list[Approval
         .where(
             ApprovalRequest.project_id == project.id,
             ApprovalRequest.status.in_(
-                [ApprovalStatus.SUBMITTED, ApprovalStatus.UNDER_REVIEW, ApprovalStatus.CHANGES_REQUESTED]
+                [ApprovalStatus.SUBMITTED, ApprovalStatus.UNDER_REVIEW]
             ),
         )
         .order_by(ApprovalRequest.submitted_at)

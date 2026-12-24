@@ -39,14 +39,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [ready, user, router]);
 
   useEffect(() => {
-    if (!project) return;
+    if (!user || !project) {
+      setLiveStatus({ active_count: 0, active_agents: [] });
+      return;
+    }
     let active = true;
     const loadNotes = () => {
+      if (!active) return;
       api<{ notifications: Notification[] }>("/notifications", { projectId: project.id, query: { unread_only: true } })
         .then((r) => active && setNotifications(r.notifications || []))
         .catch(() => undefined);
     };
     const loadLive = () => {
+      if (!active) return;
       api<{ active_count: number; active_agents: any[] }>("/agents/live-status", { projectId: project.id })
         .then((r) => active && setLiveStatus({ active_count: r.active_count || 0, active_agents: r.active_agents || [] }))
         .catch(() => undefined);
@@ -60,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.clearInterval(notesTimer);
       window.clearInterval(liveTimer);
     };
-  }, [project, pathname]);
+  }, [user, project, pathname]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, typeof NAV>();
@@ -197,7 +202,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Badge tone="arctic">platform admin</Badge>
             </div>
           )}
-          <button className="btn btn-ghost mt-3 w-full text-xs" onClick={() => logout().then(() => router.replace("/login"))}>
+          <button
+            className="btn btn-ghost mt-3 w-full text-xs"
+            onClick={() => {
+              setLiveStatus({ active_count: 0, active_agents: [] });
+              setNotifications([]);
+              logout().then(() => router.replace("/login"));
+            }}
+          >
             Sign out
           </button>
         </div>

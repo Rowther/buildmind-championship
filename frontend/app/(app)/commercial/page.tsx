@@ -225,8 +225,8 @@ function VariationsPanel({ projectId }: { projectId: string }) {
   const boqItems: any[] = boq?.items || [];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
-      <Card title="Raise variation" className="lg:col-span-1">
+    <div className="space-y-6">
+      <Card title="Raise variation">
         <form onSubmit={create} className="space-y-3">
           <Field label="Title" value={form.title} onChange={(v) => setForm({ ...form, title: v })} required />
           <div className="grid grid-cols-2 gap-3">
@@ -255,7 +255,6 @@ function VariationsPanel({ projectId }: { projectId: string }) {
       <Card
         title="Variations"
         subtitle={data ? `Potential ${money(data.totals.potential)} · Approved ${money(data.totals.approved)}` : ""}
-        className="lg:col-span-2"
       >
         {error && <ErrorNote>{error}</ErrorNote>}
         {loading && !data && <Spinner />}
@@ -264,13 +263,13 @@ function VariationsPanel({ projectId }: { projectId: string }) {
           <Table head={["Number", "Title", "Status", "Proposed", "Approved", ""]}>
             {variations.map((v) => (
               <tr key={v.id} className="border-b border-line/70">
-                <td className="px-3 py-2 font-medium">{v.variation_number}</td>
-                <td className="px-3 py-2">{v.title}</td>
-                <td className="px-3 py-2"><StatusBadge value={v.status} /></td>
-                <td className="px-3 py-2 tabular-nums">{money(v.proposed_cost)}</td>
-                <td className="px-3 py-2 tabular-nums">{money(v.approved_cost)}</td>
-                <td className="px-3 py-2">
-                  {["approved", "submitted"].includes(v.status) && (
+                <td className="whitespace-nowrap px-3 py-2 font-medium">{v.variation_number}</td>
+                <td className="min-w-[14rem] px-3 py-2">{v.title}</td>
+                <td className="whitespace-nowrap px-3 py-2"><StatusBadge value={v.status} /></td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{money(v.proposed_cost)}</td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums">{money(v.approved_cost)}</td>
+                <td className="whitespace-nowrap px-3 py-2 text-right">
+                  {v.status === "approved" && (
                     <button className="btn btn-ghost !px-3 !py-1 text-xs" disabled={busy} onClick={() => implement(v.id)}>
                       Implement
                     </button>
@@ -290,9 +289,10 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
   const { data: boq } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
-  const [retention, setRetention] = useState("5");
+  const [retention, setRetention] = useState("10");
   const [vat, setVat] = useState("5");
   const [preview, setPreview] = useState<any>(null);
+  const [printCert, setPrintCert] = useState<{ cert: any; lines: any[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -421,7 +421,7 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
                       onClick={async () => {
                         try {
                           const detail = await api<any>(`/payments/${c.id}`, { projectId });
-                          printCertificate(detail.certificate, detail.lines || []);
+                          setPrintCert({ cert: detail.certificate, lines: detail.lines || [] });
                         } catch (e: any) {
                           setMsg(e.message);
                         }
@@ -436,61 +436,84 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
           </Table>
         )}
       </Card>
+      {printCert && (
+        <CertificatePrintModal cert={printCert.cert} lines={printCert.lines} onClose={() => setPrintCert(null)} />
+      )}
     </div>
   );
 }
 
-function esc(v: unknown): string {
-  return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+function CertificatePrintModal({ cert, lines, onClose }: { cert: any; lines: any[]; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1e2a31]/40 p-4 backdrop-blur-xs">
+      <div className="card max-h-[88vh] w-full max-w-4xl overflow-y-auto p-6 shadow-xl">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+          <div>
+            <p className="label mb-1">Interim Payment Certificate</p>
+            <h3 className="text-lg font-semibold text-ink">{cert.certificate_number}</h3>
+            <div className="mt-1"><StatusBadge value={cert.status} /></div>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary text-xs" onClick={() => window.print()}>
+              Print / Save PDF
+            </button>
+            <button type="button" className="btn btn-ghost text-xs" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </div>
 
-function printCertificate(cert: any, lines: any[]) {
-  const win = window.open("", "_blank", "width=960,height=720");
-  if (!win) return;
-  const rowsHtml = lines
-    .map(
-      (l) => `<tr>
-        <td>${esc(l.description)}</td>
-        <td>${esc(l.unit)}</td>
-        <td style="text-align:right">${esc(l.revised_quantity)}</td>
-        <td style="text-align:right">${esc(l.previous_quantity)}</td>
-        <td style="text-align:right">${esc(l.wir_supported_quantity)}</td>
-        <td style="text-align:right">${esc(l.eligible_quantity)}</td>
-        <td style="text-align:right">${esc(l.rate)}</td>
-        <td style="text-align:right">${esc(l.amount)}</td>
-      </tr>`,
-    )
-    .join("");
-  win.document.write(`<!doctype html><html><head><title>${esc(cert.certificate_number)}</title>
-    <style>
-      body{font-family:Arial,sans-serif;padding:32px;color:#111;font-size:12px}
-      h1{font-size:20px;margin:0 0 4px}
-      table{width:100%;border-collapse:collapse;margin-top:16px}
-      th,td{border:1px solid #ccc;padding:6px 8px;text-align:left}
-      th{background:#f3f4f6}
-      .summary{margin-top:16px;width:320px;margin-left:auto}
-      .sigs{display:flex;justify-content:space-between;margin-top:48px;gap:24px}
-      .sig{flex:1;border-top:1px solid #333;padding-top:6px;font-size:11px;color:#555}
-    </style></head><body>
-    <h1>Interim Payment Certificate — ${esc(cert.certificate_number)}</h1>
-    <p>Status: <strong>${esc(cert.status)}</strong></p>
-    <table><thead><tr><th>Description</th><th>Unit</th><th>Revised</th><th>Prev</th><th>WIR</th><th>Eligible</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-    <table class="summary">
-      <tr><td>Gross Amount</td><td style="text-align:right">${esc(cert.gross_amount)}</td></tr>
-      <tr><td>Retention (${esc(cert.retention_percent)}%)</td><td style="text-align:right">${esc(cert.retention_amount)}</td></tr>
-      <tr><td>Advance Recovery</td><td style="text-align:right">${esc(cert.advance_recovery)}</td></tr>
-      <tr><td>Other Deductions</td><td style="text-align:right">${esc(cert.other_deductions)}</td></tr>
-      <tr><td>VAT (${esc(cert.vat_percent)}%)</td><td style="text-align:right">${esc(cert.vat_amount)}</td></tr>
-      <tr><th>Net Payable</th><th style="text-align:right">${esc(cert.net_payable)}</th></tr>
-    </table>
-    <div class="sigs">
-      <div class="sig">Prepared by (Quantity Surveyor)</div>
-      <div class="sig">Reviewed by (Project Manager)</div>
-      <div class="sig">Certified by (Client / Consultant)</div>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-line bg-ivory text-left text-muted">
+                <th className="px-2.5 py-2">Description</th>
+                <th className="px-2.5 py-2">Unit</th>
+                <th className="px-2.5 py-2 text-right">Revised</th>
+                <th className="px-2.5 py-2 text-right">Prev</th>
+                <th className="px-2.5 py-2 text-right">WIR</th>
+                <th className="px-2.5 py-2 text-right">Eligible</th>
+                <th className="px-2.5 py-2 text-right">Rate</th>
+                <th className="px-2.5 py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i} className="border-b border-line/60">
+                  <td className="px-2.5 py-2">{l.description}</td>
+                  <td className="px-2.5 py-2">{l.unit}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{l.revised_quantity}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{l.previous_quantity}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{l.wir_supported_quantity}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{l.eligible_quantity}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums">{money(l.rate)}</td>
+                  <td className="px-2.5 py-2 text-right tabular-nums font-medium">{money(l.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="mt-5 ml-auto w-full max-w-xs space-y-1.5 rounded-lg border border-line bg-ivory/60 p-3 text-xs">
+          <div className="flex justify-between"><span className="text-muted">Gross Amount</span><span className="tabular-nums">{money(cert.gross_amount)}</span></div>
+          <div className="flex justify-between"><span className="text-muted">Retention ({cert.retention_percent}%)</span><span className="tabular-nums">{money(cert.retention_amount)}</span></div>
+          <div className="flex justify-between"><span className="text-muted">Advance Recovery</span><span className="tabular-nums">{money(cert.advance_recovery)}</span></div>
+          <div className="flex justify-between"><span className="text-muted">Other Deductions</span><span className="tabular-nums">{money(cert.other_deductions)}</span></div>
+          <div className="flex justify-between"><span className="text-muted">VAT ({cert.vat_percent}%)</span><span className="tabular-nums">{money(cert.vat_amount)}</span></div>
+          <div className="mt-1 flex justify-between border-t border-line pt-1.5 text-sm font-semibold">
+            <span>Net Payable</span>
+            <span className="tabular-nums">{money(cert.net_payable)}</span>
+          </div>
+        </div>
+
+        <div className="mt-8 grid gap-6 sm:grid-cols-3">
+          <div className="border-t border-ink/40 pt-2 text-[11px] text-muted">Prepared by (Quantity Surveyor)</div>
+          <div className="border-t border-ink/40 pt-2 text-[11px] text-muted">Reviewed by (Project Manager)</div>
+          <div className="border-t border-ink/40 pt-2 text-[11px] text-muted">Certified by (Client / Consultant)</div>
+        </div>
+      </div>
     </div>
-    <script>window.onload=()=>window.print();</script>
-    </body></html>`);
-  win.document.close();
+  );
 }
 
 function Field({

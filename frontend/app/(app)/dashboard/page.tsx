@@ -117,7 +117,10 @@ export default function DashboardPage() {
               )}
             </Card>
 
-            <Card title="AI agents" subtitle={`${agents.active} active · ${agents.running_tasks} running tasks`}>
+            <Card
+              title="AI agents"
+              subtitle={`${agents.active} active · ${agents.running_tasks} running ${agents.running_tasks === 1 ? "task" : "tasks"}`}
+            >
               <div className="space-y-2">
                 {Object.entries(agents.by_status as Record<string, number>).map(([k, v]) => (
                   <div key={k} className="flex items-center justify-between text-sm">
@@ -135,15 +138,24 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
-            <Card title="Discrepancy alerts" subtitle="Deterministic checks across documents, BOQ, WIR and certificates" className="lg:col-span-2">
+            <Card title="Discrepancy alerts" subtitle="Deterministic checks across documents, BOQ, WIR, claims and certificates" className="lg:col-span-2">
               {alerts.length === 0 ? (
                 <Empty>No discrepancies detected. As records accumulate, audit checks run automatically.</Empty>
               ) : (
                 <ul className="space-y-2">
                   {alerts.map((a, i) => (
-                    <li key={i} className="flex items-start gap-3 rounded-lg border border-line px-3 py-2">
-                      <Badge tone="warn">{a.code}</Badge>
-                      <span className="text-sm">{a.message}</span>
+                    <li key={i} className="flex items-start justify-between gap-3 rounded-lg border border-line px-3 py-2">
+                      <div className="flex items-start gap-2.5">
+                        <Badge tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warn" : "arctic"}>
+                          {String(a.code || "ALERT").replace(/_/g, " ")}
+                        </Badge>
+                        <span className="text-sm">{a.message}</span>
+                      </div>
+                      {a.link && (
+                        <Link href={a.link} className="shrink-0 text-xs font-medium text-arctic-deep hover:underline">
+                          Open →
+                        </Link>
+                      )}
                     </li>
                   ))}
                 </ul>

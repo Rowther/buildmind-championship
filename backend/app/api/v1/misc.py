@@ -151,6 +151,9 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
             ProjectDocument.status.in_([DocumentStatus.FAILED, DocumentStatus.PARTIALLY_SUPPORTED]),
         )
     ).scalar_one()
+    all_docs = list(db.execute(select(ProjectDocument).where(ProjectDocument.project_id == project.id)).scalars())
+    flagged_docs = [d for d in all_docs if (d.meta or {}).get("security_flags")]
+    docs_with_issues += len(flagged_docs)
 
     open_claims = [c for c in claims if c.status not in {ClaimStatus.CLOSED, ClaimStatus.REJECTED}]
     notice_deadlines = [
@@ -165,10 +168,48 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
     ]
 
     recent_events = db.execute(
-        select(ProjectEvent).where(ProjectEvent.project_id == project.id).order_by(ProjectEvent.occurred_at.desc()).limit(20)
+        select(ProjectEvent).where(ProjectEvent.project_id == project.id).order_by(ProjectEvent.occurred_at.desc()).limit(25)
     ).scalars()
+    private_agent_ids = {
+        a.id
+        for a in db.execute(
+            select(ProjectAgent).where(
+                ProjectAgent.project_id == project.id,
+                ProjectAgent.kind == AgentKind.PERSONAL,
+                ProjectAgent.owner_user_id != user.id,
+            )
+        ).scalars()
+    }
+    can_view_any_agent = Cap.AGENTS_VIEW_ANY in ctx["capabilities"]
+    visible_events = [
+        e for e in recent_events if can_view_any_agent or e.actor_agent_id not in private_agent_ids
+    ][:15]
 
     discrepancy_alerts: list[dict] = []
+    for d in flagged_docs:
+        last_flag = (d.meta or {}).get("security_flags", [])[-1]
+        discrepancy_alerts.append(
+            {
+                "code": "SECURITY_ALERT",
+                "severity": "critical",
+                "message": f"Security alert on {d.filename}: {last_flag.get('explanation', 'Suspicious embedded instruction detected.')[:180]}",
+                "link": "/documents",
+            }
+        )
+    for nd in notice_deadlines:
+        dr = nd.get("days_remaining")
+        if dr is not None and dr <= 7:
+            discrepancy_alerts.append(
+                {
+                    "code": "CLAIM_DEADLINE",
+                    "severity": "critical" if dr <= 3 else "high",
+                    "message": (
+                        f"{nd['claim_number']} ({nd['title']}) FIDIC notice deadline is "
+                        + (f"OVERDUE by {abs(dr)} day(s)." if dr < 0 else f"in {dr} day(s) ({nd['notice_deadline']}).")
+                    ),
+                    "link": "/site",
+                }
+            )
     for item in db.execute(select(BoqItem).where(BoqItem.project_id == project.id)).scalars():
         supported = payments.wir_supported_quantity(db, project.id, item.id)
         if supported > 0:
@@ -177,13 +218,23 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
                 discrepancy_alerts.append(
                     {
                         "code": "WIR_EXCEEDS_REVISED",
+                        "severity": "high",
                         "item_code": item.item_code,
                         "message": f"Approved WIR quantity {supported} exceeds revised BOQ quantity {revised} for {item.item_code}.",
+                        "link": "/commercial",
                     }
                 )
     for cert in certificates:
         for flag in (cert.flags or [])[:3]:
-            discrepancy_alerts.append({"code": flag.get("code", "FLAG"), "message": flag.get("message", ""), "certificate": cert.certificate_number})
+            discrepancy_alerts.append(
+                {
+                    "code": flag.get("code", "FLAG"),
+                    "severity": "critical" if flag.get("severity") == "high" else "high",
+                    "message": flag.get("message", ""),
+                    "certificate": cert.certificate_number,
+                    "link": "/commercial",
+                }
+            )
 
     milestones = []
     if project.start_date:
@@ -275,7 +326,7 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
                 "record_id": e.record_id,
                 "approval_status": e.approval_status,
             }
-            for e in recent_events
+            for e in visible_events
         ],
     }
 

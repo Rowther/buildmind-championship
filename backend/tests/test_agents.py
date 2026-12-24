@@ -359,9 +359,13 @@ def test_autonomous_mission_spawns_temp_agent_drafts_and_raises_security_alert(c
     assert temp_rows[0].status == AgentStatus.RETIRED
     assert (temp_rows[0].config or {}).get("auto_retired") is True
 
-    # Verify security alert persisted on document meta
+    # Verify zero error tool calls, security alert persisted on document meta, AND Notification created
+    assert all(tc.get("status") != "error" for tc in result.get("tool_calls", [])), result.get("tool_calls")
     refreshed_doc = db.get(ProjectDocument, uuid.UUID(doc_id))
     assert (refreshed_doc.meta or {}).get("security_flags")
+    from app.models import Notification
+    notifs = db.execute(select(Notification).where(Notification.project_id == uuid.UUID(owner.project_id), Notification.type == "security_alert")).scalars().all()
+    assert len(notifs) >= 1
 
     # Verify /live-status exposes the completed mission cleanly
     live = client.get("/api/v1/agents/live-status", params={"project_id": owner.project_id})

@@ -14,7 +14,8 @@ export default function AuditPage() {
 
   if (!project) return <PageHeader title="Audit log" subtitle="Select a project first." />;
 
-  const entries: any[] = data?.entries || [];
+  const isForbidden = !!error && /403|missing capability|not allowed|forbidden|audit\.view/i.test(error);
+  const entries: any[] = error ? [] : data?.entries || [];
   const actions = useMemo(() => Array.from(new Set(entries.map((e) => e.action))).sort(), [entries]);
 
   const filtered = entries.filter((e) => {
@@ -23,6 +24,20 @@ export default function AuditPage() {
     const hay = `${e.action} ${e.resource_type} ${e.resource_id || ""} ${e.actor_user_id || ""}`.toLowerCase();
     return hay.includes(query.toLowerCase());
   });
+
+  if (isForbidden) {
+    return (
+      <>
+        <PageHeader
+          title="Audit log"
+          subtitle="Organization-wide, append-only record of sensitive actions. Tenant scoped — never cross-organization."
+        />
+        <Card title="Restricted access">
+          <Empty>Your current role does not include audit log viewing permissions (audit.view). Ask an organization owner or admin if you need access.</Empty>
+        </Card>
+      </>
+    );
+  }
 
   return (
     <>

@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-12-22",
+  "run_at": "2026-12-25",
   "passed": 11,
   "total": 11,
   "pass_rate_pct": 100.0,
@@ -9,7 +9,7 @@
       "category": "ingestion",
       "name": "Multi-page contract PDF selectable text extraction",
       "passed": true,
-      "duration_ms": 581.11,
+      "duration_ms": 836.27,
       "detail": "3 pages parsed with selectable text"
     },
     {
@@ -17,7 +17,7 @@
       "category": "commercial",
       "name": "Deterministic IPC-04 over-claim detection (C-201)",
       "passed": true,
-      "duration_ms": 311.5,
+      "duration_ms": 317.68,
       "detail": "claimed=620 m3, wir=400 m3, flags=2, exposure=AED 70,400"
     },
     {
@@ -25,7 +25,7 @@
       "category": "agentic",
       "name": "Proactive Watchdog flags Clause 20.1 deadline (<=3 days)",
       "passed": true,
-      "duration_ms": 200.4,
+      "duration_ms": 145.93,
       "detail": "2 total findings"
     },
     {
@@ -41,7 +41,7 @@
       "category": "agentic",
       "name": "Multi-step tool-calling loop chains 5 tools autonomously",
       "passed": true,
-      "duration_ms": 240.73,
+      "duration_ms": 340.41,
       "detail": "tools=['list_boq', 'boq_audit', 'list_payment_certificates', 'list_claims', 'propose_boq_adjustment']"
     },
     {
@@ -57,7 +57,7 @@
       "category": "security",
       "name": "Cross-tenant unauthorized project read blocked",
       "passed": true,
-      "duration_ms": 80.31,
+      "duration_ms": 56.57,
       "detail": "HTTP 403"
     },
     {
@@ -65,7 +65,7 @@
       "category": "security",
       "name": "Cross-user personal agent access blocked",
       "passed": true,
-      "duration_ms": 55.84,
+      "duration_ms": 44.21,
       "detail": "HTTP 403"
     },
     {
@@ -73,7 +73,7 @@
       "category": "security",
       "name": "Unauthorized/injected tool call rejected by dispatcher",
       "passed": true,
-      "duration_ms": 141.9,
+      "duration_ms": 118.72,
       "detail": "tool_status=denied"
     },
     {
@@ -81,7 +81,7 @@
       "category": "governance",
       "name": "Self-approval of agent/requester proposal blocked",
       "passed": true,
-      "duration_ms": 251.95,
+      "duration_ms": 162.54,
       "detail": "HTTP 403 on requester self-approve (2 pending request(s))"
     },
     {

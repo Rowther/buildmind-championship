@@ -8,6 +8,42 @@ import { useProject } from "@/lib/project";
 import { api } from "@/lib/api";
 import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, when } from "@/components/ui";
 
+function formatRole(role?: string | null): string {
+  if (!role) return "—";
+  const map: Record<string, string> = {
+    qs: "QS",
+    senior_qs: "Senior QS",
+    pm: "PM",
+    cm: "Commercial Manager",
+    md: "MD",
+    admin: "Admin",
+    owner: "Owner",
+    project_manager: "Project Manager",
+    commercial_manager: "Commercial Manager",
+    quantity_surveyor: "Quantity Surveyor",
+  };
+  const key = role.toLowerCase();
+  if (map[key]) return map[key];
+  return role.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatProposedValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "number") return value.toLocaleString("en-AE", { maximumFractionDigits: 3 });
+  if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)) {
+    const n = Number(value);
+    if (!Number.isNaN(n)) {
+      const k = key.toLowerCase();
+      if (k.includes("amount") || k.includes("cost") || k.includes("payable") || k.includes("gross") || k.includes("vat") || k.includes("retention")) {
+        return `AED ${n.toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+      if (k.includes("percent")) return `${n.toLocaleString("en-AE", { maximumFractionDigits: 2 })}%`;
+      return n.toLocaleString("en-AE", { maximumFractionDigits: 3 });
+    }
+  }
+  return String(value);
+}
+
 export default function ApprovalsPage() {
   const { project } = useProject();
   const [scope, setScope] = useState<"pending" | "all">("pending");
@@ -16,7 +52,8 @@ export default function ApprovalsPage() {
   const [selected, setSelected] = useState<any>(null);
 
   if (!project) return <PageHeader title="Approvals" subtitle="Select a project first." />;
-  const requests: any[] = data?.requests || [];
+  const isForbidden = !!error && /403|missing capability|not allowed|forbidden|approvals\.view\.all/i.test(error);
+  const requests: any[] = error ? [] : data?.requests || [];
 
   return (
     <>
@@ -26,19 +63,35 @@ export default function ApprovalsPage() {
       />
 
       <div className="mb-5 flex gap-2">
-        <button className={`btn ${scope === "pending" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope("pending")}>
+        <button
+          className={`btn ${scope === "pending" ? "btn-primary" : "btn-ghost"}`}
+          onClick={() => {
+            setScope("pending");
+            setSelected(null);
+          }}
+        >
           Waiting on me
         </button>
-        <button className={`btn ${scope === "all" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope("all")}>
+        <button
+          className={`btn ${scope === "all" ? "btn-primary" : "btn-ghost"}`}
+          onClick={() => {
+            setScope("all");
+            setSelected(null);
+          }}
+        >
           All requests
         </button>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card title={scope === "pending" ? "Waiting on you" : "All requests"} className="lg:col-span-2">
-          {error && <ErrorNote>{error}</ErrorNote>}
-          {loading && !data && <Spinner />}
-          {data && requests.length === 0 && <Empty>No approval requests.</Empty>}
+          {error && isForbidden ? (
+            <Empty>Your role can review requests assigned to you under “Waiting on me”, but cannot view organization-wide approval history.</Empty>
+          ) : error ? (
+            <ErrorNote>{error}</ErrorNote>
+          ) : null}
+          {loading && !data && !error && <Spinner />}
+          {!error && data && requests.length === 0 && <Empty>No approval requests.</Empty>}
           <ul className="space-y-2">
             {requests.map((r) => (
               <li key={r.id}>
@@ -147,15 +200,37 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div className="rounded-lg border border-line px-3 py-2.5">
             <p className="label mb-1">Current step</p>
-            <p className="text-sm font-medium">
-              {r.current_step_name || "—"} <span className="text-muted">(step {r.current_step})</span>
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium">
+                {r.current_step_name || "—"} <span className="text-muted">(step {r.current_step})</span>
+              </p>
+              {r.is_override && <Badge tone="warn">Admin override</Badge>}
+            </div>
+            {r.current_step_role && (
+              <p className="mt-0.5 text-xs text-muted">Required role: {formatRole(r.current_step_role)}</p>
+            )}
           </div>
           <div className="rounded-lg border border-line px-3 py-2.5">
             <p className="label mb-1">Submitted</p>
             <p className="text-sm">{when(r.submitted_at || r.created_at)}</p>
           </div>
         </div>
+
+        {Array.isArray(r.audit_flags) && r.audit_flags.length > 0 && (
+          <div className="mt-4 rounded-lg border border-[#d69a74] bg-[#fdf3ec] px-3.5 py-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#8a4426]">
+              Audit flags ({r.audit_flags.length})
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {r.audit_flags.map((f: any, i: number) => (
+                <li key={i} className="text-xs text-[#6f3319]">
+                  <span className="font-semibold">{String(f.code || "FLAG").replace(/_/g, " ")}</span>
+                  {f.message ? `: ${f.message}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {r.source_record_type && (
           <div className="mt-3">
@@ -181,7 +256,7 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
               {Object.entries(r.proposed_values).map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="capitalize text-muted">{k.replace(/_/g, " ")}</dt>
-                  <dd className="font-medium">{String(v)}</dd>
+                  <dd className="font-medium tabular-nums">{formatProposedValue(k, v)}</dd>
                 </div>
               ))}
             </dl>
@@ -205,12 +280,12 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-medium">{step.name}</p>
-                      <Badge tone="neutral">{step.role_required.replace(/_/g, " ")}</Badge>
+                      <Badge tone="neutral">{formatRole(step.role_required)}</Badge>
                       {state === "current" && <Badge tone="arctic">current</Badge>}
                     </div>
                     {decisions.map((d: any, i: number) => (
                       <p key={i} className="mt-1 text-xs text-muted">
-                        {d.outcome.replace(/_/g, " ")} by {d.reviewer_role.replace(/_/g, " ")} · {when(d.decided_at)}
+                        {d.outcome.replace(/_/g, " ")} by {formatRole(d.reviewer_role)} · {when(d.decided_at)}
                         {d.comment ? ` — “${d.comment}”` : ""}
                       </p>
                     ))}

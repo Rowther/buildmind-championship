@@ -837,7 +837,7 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
             Notification(
                 user_id=recipient_id,
                 project_id=task.project_id,
-                kind="security_alert",
+                type="security_alert",
                 title=f"AI Security Alert ({severity.upper()}): {doc.filename if doc else 'Project document'}",
                 body=explanation,
                 link="/documents",
@@ -1752,7 +1752,7 @@ def _run_watchdog(db: Session, task: AgentTask, execution: AgentExecution) -> tu
                     "severity": "critical",
                     "record": cert.certificate_number,
                     "exposure_aed": str(exposure),
-                    "message": f"{cert.certificate_number} has {len(overclaimed_lines)} line(s) claiming above approved WIR support (exposure: {cert.currency} {exposure}).",
+                    "message": f"{cert.certificate_number} has {len(overclaimed_lines)} line(s) claiming above approved WIR support (exposure: {cert.currency} {exposure:,.2f}).",
                 }
             )
         elif cert.flags:
@@ -1774,7 +1774,7 @@ def _run_watchdog(db: Session, task: AgentTask, execution: AgentExecution) -> tu
                     "type": "pending_variation",
                     "severity": "info",
                     "record": v.variation_number,
-                    "message": f"{v.variation_number} ({v.title}) is awaiting commercial review/approval ({v.proposed_cost}).",
+                    "message": f"{v.variation_number} ({v.title}) is awaiting commercial review/approval (AED {v.proposed_cost:,.2f}).",
                 }
             )
 

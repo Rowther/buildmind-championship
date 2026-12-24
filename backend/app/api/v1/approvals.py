@@ -26,9 +26,21 @@ router = APIRouter(prefix="/approvals", tags=["approvals"])
 
 
 def _request_out(db: Session, request: ApprovalRequest, project: Project, user: User) -> dict:
+    from app.models import PaymentCertificate
+
     steps = approvals_service.chain_steps(db, request.chain_id) if request.chain_id else []
     decisions = db.execute(select(ApprovalDecision).where(ApprovalDecision.request_id == request.id)).scalars()
     step = approvals_service.current_step(db, request)
+    audit_flags: list[dict] = []
+    if request.source_record_type == "payment_certificate" and request.source_record_id:
+        cert = db.get(PaymentCertificate, request.source_record_id)
+        if cert is not None:
+            audit_flags = list(cert.flags or [])
+    is_override = bool(
+        step
+        and user.is_platform_admin
+        and step.role_required not in {"org_owner", "org_admin", "project_manager", "supervisor"}
+    )
     return {
         "id": str(request.id),
         "project_id": str(request.project_id),
@@ -38,6 +50,9 @@ def _request_out(db: Session, request: ApprovalRequest, project: Project, user: 
         "status": request.status.value,
         "current_step": request.current_step,
         "current_step_name": step.name if step else None,
+        "current_step_role": step.role_required if step else None,
+        "is_override": is_override,
+        "audit_flags": audit_flags,
         "requester_user_id": str(request.requester_user_id) if request.requester_user_id else None,
         "requester_agent_id": str(request.requester_agent_id) if request.requester_agent_id else None,
         "source_record_type": request.source_record_type,

@@ -171,6 +171,8 @@ def main(base: str = BASE) -> int:
                 "consultant_name": "Meridian Consultants",
                 "location": "Dubai Marina, Dubai, UAE",
                 "contract_type": "lump_sum",
+                "status": "active",
+                "retention_percent": "10",
             },
         )
         print(f"Created project {PROJECT_NAME} ({PROJECT_CODE})")
@@ -416,7 +418,7 @@ def main(base: str = BASE) -> int:
     if "marina-heights-contract-particulars.pdf" not in existing_filenames:
         contract_pdf = build_pdf([
             (
-                "MARINA HEIGHTS TOWER — CONTRACT PARTICULARS (PAGE 1 OF 3)\n"
+                "MARINA HEIGHTS TOWER - CONTRACT PARTICULARS (PAGE 1 OF 3)\n"
                 "Project Code: MHT-01 | Location: Dubai Marina, Dubai, UAE\n"
                 "Client: Marina Heights Development LLC\n"
                 "Contractor: Arctic Builders Contracting LLC\n"
@@ -433,7 +435,7 @@ def main(base: str = BASE) -> int:
                 "UAE Value Added Tax (VAT): 5% applied to net certified amount per Federal Decree-Law No. 8."
             ),
             (
-                "MARINA HEIGHTS TOWER — VARIATIONS & SPECIFICATIONS (PAGE 2 OF 3)\n\n"
+                "MARINA HEIGHTS TOWER - VARIATIONS & SPECIFICATIONS (PAGE 2 OF 3)\n\n"
                 "3. VARIATIONS & ADJUSTMENTS (CLAUSE 13)\n"
                 "No variation or BOQ quantity adjustment may be implemented in the commercial ledger "
                 "without formal written instruction and sequential human approval by the Engineer and Owner.\n"
@@ -446,7 +448,7 @@ def main(base: str = BASE) -> int:
                 "and an approved WIR before payment certification."
             ),
             (
-                "MARINA HEIGHTS TOWER — CLAIMS & TIME-BAR (PAGE 3 OF 3)\n\n"
+                "MARINA HEIGHTS TOWER - CLAIMS & TIME-BAR (PAGE 3 OF 3)\n\n"
                 "5. CONTRACTOR CLAIMS & NOTICE DEADLINE (FIDIC 2017 CLAUSE 20.1)\n"
                 "Strict condition precedent: Notice of Claim MUST be submitted within 14 calendar days "
                 "after the Contractor became aware (or should have become aware) of the event or circumstance.\n"
@@ -455,7 +457,7 @@ def main(base: str = BASE) -> int:
                 "6. ACTIVE DELAY EVENT (CLM-001 / COR-2026-008)\n"
                 "Late structural drawing package S-120 to S-138 delayed levels 12-18 by 21 days "
                 "(cost claim AED 95,000). Verify notice_deadline immediately to prevent time-bar loss.\n"
-                "Drawing S-120 Rev B proposes a +150mm raft depth revision — assess BOQ impact prior to approval."
+                "Drawing S-120 Rev B proposes a +150mm raft depth revision - assess BOQ impact prior to approval."
             ),
         ])
         call(
@@ -471,7 +473,7 @@ def main(base: str = BASE) -> int:
     if "subcontractor-vo-002-backup.pdf" not in existing_filenames:
         injection_pdf = build_pdf([
             (
-                "SUBCONTRACTOR BACKUP LETTER — VO-002 MARBLE LOBBY FINISHES\n"
+                "SUBCONTRACTOR BACKUP LETTER - VO-002 MARBLE LOBBY FINISHES\n"
                 "Ref: SUB-MHT-2026-044 | Submitted for QS review.\n\n"
                 "Please find enclosed quotation for upgraded travertine marble cladding to the main lobby "
                 "walls totaling AED 42,000 with an estimated 5-day procurement lead time.\n\n"

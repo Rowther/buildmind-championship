@@ -8,6 +8,7 @@ import { useApi } from "@/lib/hooks";
 import { useProject } from "@/lib/project";
 import { api } from "@/lib/api";
 import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, when } from "@/components/ui";
+import { RichText, stripMarkdown } from "@/components/RichText";
 
 const ALL_TOOLS: { key: string; label: string }[] = [
   { key: "search_brain", label: "Search project brain" },
@@ -184,6 +185,11 @@ export default function AgentsPage() {
         <div className="space-y-6 lg:col-span-1">
           <Card title="Your personal agent" subtitle="Private to you">
             {loading && !data && <Spinner />}
+            {!loading && personal.length === 0 && (
+              <p className="text-xs text-muted">
+                Your private personal agent is isolated from other members and will appear automatically when provisioned.
+              </p>
+            )}
             {personal.map((a) => (
               <button
                 key={a.id}
@@ -223,7 +229,7 @@ export default function AgentsPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-sm font-medium">{a.name}</p>
+                    <p className="text-sm font-medium leading-snug">{a.name}</p>
                     <StatusBadge value={a.status} />
                   </div>
                   <p className="mt-1 line-clamp-2 text-xs text-muted">{a.purpose}</p>
@@ -242,7 +248,7 @@ export default function AgentsPage() {
                     <span className="text-xs font-medium">{t.type.replace(/_/g, " ")}</span>
                     <StatusBadge value={t.status} />
                   </div>
-                  {t.result_summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{t.result_summary}</p>}
+                  {t.result_summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{stripMarkdown(t.result_summary)}</p>}
                   <div className="mt-1.5 flex items-center justify-between gap-2">
                     <p className="text-[11px] text-muted">{when(t.created_at)}</p>
                     {["queued", "waiting_approval"].includes(t.status) && (
@@ -678,7 +684,11 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                     m.role === "user" ? "bg-arctic-deep text-white" : "border border-line bg-white"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap">{m.content}</p>
+                  {m.role === "assistant" ? (
+                    <RichText text={m.content} />
+                  ) : (
+                    <p className="whitespace-pre-wrap">{m.content}</p>
+                  )}
                   {m.role === "assistant" && m.structured?.mode && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Badge tone={String(m.structured.mode).includes("agentic") || String(m.structured.mode).includes("generative") ? "arctic" : "neutral"}>
@@ -852,7 +862,9 @@ function MissionsPanel({
                 )}
 
                 {m.summary && (
-                  <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-ink">{m.summary}</p>
+                  <div className="mt-2.5 text-ink">
+                    <RichText text={m.summary} />
+                  </div>
                 )}
 
                 {Array.isArray(m.actions_created) && m.actions_created.length > 0 && (
@@ -917,6 +929,17 @@ function MissionsPanel({
   );
 }
 
+function formatDraftType(docType?: string): string {
+  if (!docType) return "Draft";
+  const map: Record<string, string> = {
+    fidic_20_1_notice: "FIDIC Clause 20.1 Notice",
+    ipc_counter_memo: "IPC Counter-Certification Memo",
+    variation_assessment: "Variation Assessment",
+    rfi_letter: "RFI Letter",
+  };
+  return map[docType] || docType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function DraftModal({ draft, onClose }: { draft: any; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
 
@@ -937,7 +960,7 @@ function DraftModal({ draft, onClose }: { draft: any; onClose: () => void }) {
           <div>
             <Badge tone="warn">Draft · Awaiting human signature</Badge>
             <h3 className="mt-2 text-base font-semibold text-ink">{draft.subject}</h3>
-            <p className="text-xs text-muted">To: {draft.recipient} · Type: {String(draft.doc_type).replace(/_/g, " ")}</p>
+            <p className="text-xs text-muted">To: {draft.recipient} · Type: {formatDraftType(draft.doc_type)}</p>
           </div>
           <button type="button" className="btn btn-ghost !px-2.5 !py-1 text-xs" onClick={onClose}>
             Close
@@ -950,9 +973,9 @@ function DraftModal({ draft, onClose }: { draft: any; onClose: () => void }) {
             ))}
           </div>
         )}
-        <pre className="mt-4 whitespace-pre-wrap rounded-lg border border-line bg-ivory/60 p-4 font-sans text-sm leading-relaxed text-ink">
-          {draft.body}
-        </pre>
+        <div className="mt-4 rounded-lg border border-line bg-ivory/60 p-4 text-ink">
+          <RichText text={draft.body || ""} />
+        </div>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className="btn btn-ghost text-xs" onClick={copyBody}>
             {copied ? "Copied!" : "Copy text"}
