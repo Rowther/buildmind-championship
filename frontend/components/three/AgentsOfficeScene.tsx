@@ -22,10 +22,10 @@ export type OfficeAgent = {
 type CameraPreset = "overview" | "workstations" | "conference" | "plan";
 
 const PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number]; label: string }> = {
-  overview: { pos: [12.5, 9.2, 13.0], target: [0, 0.7, 0.2], label: "Overview" },
-  workstations: { pos: [5.2, 4.8, 7.6], target: [-1.4, 0.85, 0.4], label: "Workstations" },
-  conference: { pos: [10.4, 4.5, 3.2], target: [3.7, 1.0, -2.5], label: "Conference" },
-  plan: { pos: [0.01, 16.8, 3.4], target: [0, 0.3, 0], label: "Floor Plan" },
+  overview: { pos: [10.4, 6.8, 10.9], target: [-0.3, 0.72, 0.6], label: "Overview" },
+  workstations: { pos: [4.6, 4.1, 6.8], target: [-1.4, 0.85, 0.5], label: "Workstations" },
+  conference: { pos: [9.8, 4.2, 3.0], target: [3.7, 1.0, -2.5], label: "Conference" },
+  plan: { pos: [0.01, 15.8, 3.2], target: [0, 0.3, 0.2], label: "Floor Plan" },
 };
 
 const STATE_COLOR: Record<string, string> = {
@@ -528,7 +528,16 @@ function CoffeeBar({ position }: { position: [number, number, number] }) {
   );
 }
 
-const VIBRANT_SUITS = ["#0ea5e9", "#10b981", "#f59e0b", "#6366f1", "#ec4899", "#14b8a6", "#f97316"];
+const EXEC_ATTIRE: { suit: string; pants: string; tie: string; hair: string; skin: string; style: "short" | "updo" | "side" }[] = [
+  { suit: "#1B2A41", pants: "#111A28", tie: "#B8893A", hair: "#241913", skin: "#E7C5A8", style: "side" },
+  { suit: "#2A323B", pants: "#1A2026", tie: "#8C2D38", hair: "#1D1A18", skin: "#D9B08C", style: "short" },
+  { suit: "#7B5B3E", pants: "#2B2521", tie: "#1F3B4D", hair: "#322218", skin: "#EBC9AE", style: "updo" },
+  { suit: "#1B3B46", pants: "#12262D", tie: "#C99A45", hair: "#1E1916", skin: "#C89D7A", style: "short" },
+  { suit: "#3A2C27", pants: "#221A17", tie: "#2D5B6B", hair: "#2B1E17", skin: "#ECCBB0", style: "updo" },
+  { suit: "#223930", pants: "#16241F", tie: "#B8893A", hair: "#1A1817", skin: "#DFB898", style: "side" },
+  { suit: "#4F232E", pants: "#2A161B", tie: "#D4AF6A", hair: "#241914", skin: "#D2A684", style: "updo" },
+];
+const VIBRANT_SUITS = EXEC_ATTIRE.map((a) => a.suit);
 
 function AgentFigure({
   agent,
@@ -549,13 +558,14 @@ function AgentFigure({
   const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const orbitRef = useRef<THREE.Mesh>(null);
-  const leftArmRef = useRef<THREE.Mesh>(null);
-  const rightArmRef = useRef<THREE.Mesh>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const rightArmRef = useRef<THREE.Group>(null);
   const cupRef = useRef<THREE.Group>(null);
   const chatRef = useRef<THREE.Group>(null);
 
+  const attire = EXEC_ATTIRE[index % EXEC_ATTIRE.length];
   const statusColor = STATE_COLOR[agent.state] || STATE_COLOR.idle;
-  const suitColor = agent.state === "failed" ? "#e11d48" : agent.state === "waiting_approval" ? "#f59e0b" : agent.is_temporary ? "#06b6d4" : VIBRANT_SUITS[index % VIBRANT_SUITS.length];
+  const suitColor = agent.state === "failed" ? "#7F1D1D" : agent.is_temporary ? "#1E4E68" : attire.suit;
   const working = agent.state === "processing";
   const waiting = agent.state === "waiting_approval";
 
@@ -727,71 +737,134 @@ function AgentFigure({
         document.body.style.cursor = "auto";
       }}
     >
-      {/* Status base ring */}
-      <mesh ref={ringRef} position={[0, 0.022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.3, selected ? 0.38 : 0.345, 48]} />
-        <meshBasicMaterial color={selected ? "#1e2a31" : suitColor} transparent opacity={selected ? 0.92 : working || waiting ? 0.82 : 0.52} side={THREE.DoubleSide} />
+      {/* Subtle architectural floor marker */}
+      <mesh ref={ringRef} position={[0, 0.018, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[0.29, selected ? 0.36 : 0.325, 48]} />
+        <meshBasicMaterial color={selected ? "#0F172A" : waiting ? "#C99A45" : working ? "#2F6B8A" : suitColor} transparent opacity={selected ? 0.85 : working || waiting ? 0.72 : 0.3} side={THREE.DoubleSide} />
       </mesh>
       {(working || waiting || agent.is_temporary) && (
-        <mesh ref={orbitRef} position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.41, 0.445, 32, 1, 0, Math.PI * 0.8]} />
-          <meshBasicMaterial color={statusColor} transparent opacity={0.95} side={THREE.DoubleSide} />
+        <mesh ref={orbitRef} position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.38, 0.41, 40, 1, 0, Math.PI * 0.65]} />
+          <meshBasicMaterial color={waiting ? "#C99A45" : "#2F6B8A"} transparent opacity={0.9} side={THREE.DoubleSide} />
         </mesh>
       )}
 
-      {/* Animated lively figurine */}
+      {/* Classy tailored corporate executive employee */}
       <group ref={bodyRef}>
-        {/* Legs base */}
-        <mesh position={[-0.075, 0.19, 0]} castShadow>
-          <cylinderGeometry args={[0.055, 0.048, 0.38, 14]} />
-          <meshStandardMaterial color="#1f2933" roughness={0.65} />
+        {/* Dark polished leather dress shoes */}
+        <mesh position={[-0.075, 0.026, 0.032]} castShadow>
+          <boxGeometry args={[0.078, 0.048, 0.125]} />
+          <meshStandardMaterial color="#151517" roughness={0.28} metalness={0.25} />
         </mesh>
-        <mesh position={[0.075, 0.19, 0]} castShadow>
-          <cylinderGeometry args={[0.055, 0.048, 0.38, 14]} />
-          <meshStandardMaterial color="#1f2933" roughness={0.65} />
+        <mesh position={[0.075, 0.026, 0.032]} castShadow>
+          <boxGeometry args={[0.078, 0.048, 0.125]} />
+          <meshStandardMaterial color="#151517" roughness={0.28} metalness={0.25} />
         </mesh>
-        {/* Vibrant tailored torso jacket */}
-        <mesh position={[0, 0.57, 0]} castShadow>
-          <cylinderGeometry args={[0.145, 0.165, 0.44, 24]} />
-          <meshStandardMaterial color={suitColor} roughness={0.4} metalness={0.14} />
+        {/* Tailored suit trousers */}
+        <mesh position={[-0.075, 0.22, 0]} castShadow>
+          <cylinderGeometry args={[0.056, 0.045, 0.38, 16]} />
+          <meshStandardMaterial color={attire.pants} roughness={0.62} metalness={0.08} />
         </mesh>
-        {/* Shoulders bevel */}
-        <mesh position={[0, 0.79, 0]} castShadow>
-          <sphereGeometry args={[0.146, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
-          <meshStandardMaterial color={suitColor} roughness={0.4} metalness={0.14} />
+        <mesh position={[0.075, 0.22, 0]} castShadow>
+          <cylinderGeometry args={[0.056, 0.045, 0.38, 16]} />
+          <meshStandardMaterial color={attire.pants} roughness={0.62} metalness={0.08} />
         </mesh>
-        {/* Left arm */}
-        <mesh ref={leftArmRef} position={[-0.19, 0.64, 0]} castShadow>
-          <cylinderGeometry args={[0.042, 0.036, 0.34, 12]} />
-          <meshStandardMaterial color={suitColor} roughness={0.42} />
+        {/* Tailored blazer jacket */}
+        <mesh position={[0, 0.59, 0]} castShadow>
+          <cylinderGeometry args={[0.148, 0.142, 0.42, 28]} />
+          <meshStandardMaterial color={suitColor} roughness={0.52} metalness={0.08} />
         </mesh>
-        {/* Right arm (+ coffee cup attached!) */}
-        <group position={[0.19, 0.64, 0]}>
-          <mesh ref={rightArmRef} castShadow>
-            <cylinderGeometry args={[0.042, 0.036, 0.34, 12]} />
-            <meshStandardMaterial color={suitColor} roughness={0.42} />
-          </mesh>
-          <group ref={cupRef} position={[0, -0.08, 0.18]} visible={false}>
-            <mesh castShadow>
-              <cylinderGeometry args={[0.036, 0.028, 0.085, 14]} />
-              <meshStandardMaterial color="#fffaf0" roughness={0.28} />
+        {/* Sculpted shoulders */}
+        <mesh position={[0, 0.80, 0]} castShadow>
+          <sphereGeometry args={[0.149, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+          <meshStandardMaterial color={suitColor} roughness={0.52} metalness={0.08} />
+        </mesh>
+        {/* Crisp white dress shirt front & lapel contrast */}
+        <mesh position={[0, 0.72, 0.136]}>
+          <boxGeometry args={[0.078, 0.19, 0.02]} />
+          <meshStandardMaterial color="#F8FAFC" roughness={0.42} />
+        </mesh>
+        {/* Silk tie / executive scarf accent */}
+        <mesh position={[0, 0.695, 0.149]}>
+          <boxGeometry args={[0.028, 0.18, 0.012]} />
+          <meshStandardMaterial color={agent.kind === "personal" ? "#C99A45" : attire.tie} roughness={0.34} metalness={0.18} />
+        </mesh>
+        {/* Subtle gold/brass lapel pin */}
+        <mesh position={[0.068, 0.76, 0.142]}>
+          <sphereGeometry args={[0.012, 10, 10]} />
+          <meshStandardMaterial color="#D4AF6A" metalness={0.9} roughness={0.2} />
+        </mesh>
+        {/* Left arm + white shirt cuff + hand */}
+        <group position={[-0.188, 0.70, 0]}>
+          <group ref={leftArmRef}>
+            <mesh position={[0, -0.09, 0]} castShadow>
+              <cylinderGeometry args={[0.043, 0.036, 0.31, 14]} />
+              <meshStandardMaterial color={suitColor} roughness={0.52} />
             </mesh>
-            <mesh position={[0, 0.042, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[0.03, 14]} />
-              <meshStandardMaterial color="#4e331f" />
+            <mesh position={[0, -0.25, 0]}>
+              <cylinderGeometry args={[0.033, 0.033, 0.032, 12]} />
+              <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
+            </mesh>
+            <mesh position={[0, -0.29, 0]}>
+              <sphereGeometry args={[0.032, 12, 12]} />
+              <meshStandardMaterial color={attire.skin} roughness={0.48} />
             </mesh>
           </group>
         </group>
-        {/* Gold / Silver collar */}
-        <mesh position={[0, 0.9, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.075, 0.015, 12, 24]} />
-          <meshStandardMaterial color={agent.kind === "personal" ? "#f5b942" : "#e2e8f0"} metalness={0.85} roughness={0.2} />
+        {/* Right arm + cuff + hand + ceramic coffee mug */}
+        <group position={[0.188, 0.70, 0]}>
+          <group ref={rightArmRef}>
+            <mesh position={[0, -0.09, 0]} castShadow>
+              <cylinderGeometry args={[0.043, 0.036, 0.31, 14]} />
+              <meshStandardMaterial color={suitColor} roughness={0.52} />
+            </mesh>
+            <mesh position={[0, -0.25, 0]}>
+              <cylinderGeometry args={[0.033, 0.033, 0.032, 12]} />
+              <meshStandardMaterial color="#F8FAFC" roughness={0.4} />
+            </mesh>
+            <mesh position={[0, -0.29, 0]}>
+              <sphereGeometry args={[0.032, 12, 12]} />
+              <meshStandardMaterial color={attire.skin} roughness={0.48} />
+            </mesh>
+          </group>
+          <group ref={cupRef} position={[0, -0.24, 0.16]} visible={false}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.036, 0.028, 0.088, 16]} />
+              <meshStandardMaterial color="#FAF7F0" roughness={0.25} />
+            </mesh>
+            <mesh position={[0, 0.043, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.03, 16]} />
+              <meshStandardMaterial color="#4A2E1A" />
+            </mesh>
+          </group>
+        </group>
+        {/* Neck */}
+        <mesh position={[0, 0.90, 0]}>
+          <cylinderGeometry args={[0.046, 0.052, 0.075, 14]} />
+          <meshStandardMaterial color={attire.skin} roughness={0.46} />
         </mesh>
         {/* Head */}
         <mesh position={[0, 1.03, 0]} castShadow>
-          <sphereGeometry args={[0.118, 28, 28]} />
-          <meshStandardMaterial color="#f5dfd0" roughness={0.42} />
+          <sphereGeometry args={[0.114, 32, 32]} />
+          <meshStandardMaterial color={attire.skin} roughness={0.44} />
         </mesh>
+        {/* Styled executive hairstyle */}
+        <mesh position={[0, 1.072, -0.015]} castShadow>
+          <sphereGeometry args={[0.118, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+          <meshStandardMaterial color={attire.hair} roughness={0.72} />
+        </mesh>
+        {attire.style === "updo" && (
+          <mesh position={[0, 1.03, -0.115]} castShadow>
+            <sphereGeometry args={[0.056, 18, 18]} />
+            <meshStandardMaterial color={attire.hair} roughness={0.74} />
+          </mesh>
+        )}
+        {attire.style === "side" && (
+          <mesh position={[0.02, 1.125, 0.04]} rotation={[0.15, 0, -0.18]} castShadow>
+            <boxGeometry args={[0.11, 0.035, 0.09]} />
+            <meshStandardMaterial color={attire.hair} roughness={0.7} />
+          </mesh>
+        )}
       </group>
 
       {/* Floating animated chat indicator dots */}
@@ -1203,9 +1276,9 @@ export default function AgentsOfficeScene({
     <div className="relative h-full w-full select-none">
       <Canvas
         shadows
-        dpr={[1, 2]}
-        camera={{ position: PRESETS.overview.pos, fov: 35 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.04 }}
+        dpr={[1.5, 2]}
+        camera={{ position: PRESETS.overview.pos, fov: 34 }}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.06 }}
       >
         <Scene
           agents={agents}

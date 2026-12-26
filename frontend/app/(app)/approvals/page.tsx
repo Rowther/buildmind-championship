@@ -204,7 +204,7 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
               <p className="text-sm font-medium">
                 {r.current_step_name || "—"} <span className="text-muted">(step {r.current_step})</span>
               </p>
-              {r.is_override && <Badge tone="warn">Admin override</Badge>}
+              {r.is_override && <Badge tone="neutral">Admin review</Badge>}
             </div>
             {r.current_step_role && (
               <p className="mt-0.5 text-xs text-muted">Required role: {formatRole(r.current_step_role)}</p>
