@@ -191,8 +191,8 @@ export default function DashboardPage() {
                     <span className="absolute -left-[26px] top-1 h-2.5 w-2.5 rounded-full bg-arctic-deep" />
                     <p className="text-sm">{e.summary || e.event_type}</p>
                     <p className="text-xs text-muted">
-                      {e.event_type} · {when(e.occurred_at)}
-                      {e.approval_status ? ` · ${e.approval_status}` : ""}
+                      {String(e.event_type || "").replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} · {when(e.occurred_at)}
+                      {e.approval_status ? ` · ${String(e.approval_status).replace(/_/g, " ")}` : ""}
                     </p>
                   </li>
                 ))}

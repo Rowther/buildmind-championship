@@ -471,43 +471,248 @@ function Workstation({
   );
 }
 
+function CoffeeBar({ position }: { position: [number, number, number] }) {
+  return (
+    <group position={position}>
+      {/* Oak & dark marble espresso counter */}
+      <RoundedBox args={[2.3, 0.88, 0.68]} radius={0.03} position={[0, 0.44, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#3c2f25" roughness={0.55} />
+      </RoundedBox>
+      <RoundedBox args={[2.36, 0.06, 0.74]} radius={0.02} position={[0, 0.9, 0]} castShadow receiveShadow>
+        <meshStandardMaterial color="#ece8df" roughness={0.28} metalness={0.08} />
+      </RoundedBox>
+      {/* Warm under-counter LED strip */}
+      <mesh position={[0, 0.84, -0.345]}>
+        <boxGeometry args={[2.0, 0.02, 0.015]} />
+        <meshStandardMaterial color="#ffd588" emissive="#ffb84d" emissiveIntensity={1.1} />
+      </mesh>
+      {/* Matte-black commercial espresso machine */}
+      <RoundedBox args={[0.56, 0.42, 0.36]} radius={0.025} position={[-0.45, 1.13, 0.04]} castShadow>
+        <meshStandardMaterial color="#1f272c" metalness={0.62} roughness={0.28} />
+      </RoundedBox>
+      <mesh position={[-0.45, 1.14, -0.15]}>
+        <boxGeometry args={[0.42, 0.14, 0.04]} />
+        <meshStandardMaterial color="#c9cfd1" metalness={0.85} roughness={0.2} />
+      </mesh>
+      <mesh position={[-0.45, 0.98, -0.15]}>
+        <boxGeometry args={[0.5, 0.03, 0.14]} />
+        <meshStandardMaterial color="#9ea8ad" metalness={0.85} roughness={0.25} />
+      </mesh>
+      {/* Warm amber indicator dot */}
+      <mesh position={[-0.24, 1.25, -0.145]}>
+        <sphereGeometry args={[0.018, 12, 12]} />
+        <meshStandardMaterial color="#ffbe55" emissive="#ffaa2b" emissiveIntensity={1.8} />
+      </mesh>
+      {/* Coffee grinder */}
+      <mesh position={[0.02, 1.12, 0.06]} castShadow>
+        <cylinderGeometry args={[0.08, 0.095, 0.38, 16]} />
+        <meshStandardMaterial color="#2a3338" metalness={0.5} roughness={0.35} />
+      </mesh>
+      <mesh position={[0.02, 1.38, 0.06]}>
+        <cylinderGeometry args={[0.095, 0.055, 0.16, 16]} />
+        <meshStandardMaterial color="#9c6b43" transparent opacity={0.82} roughness={0.2} />
+      </mesh>
+      {/* Stack of crisp ceramic coffee mugs */}
+      {[[0.46, 0.98, 0], [0.60, 0.98, 0.05], [0.53, 0.98, -0.12], [0.53, 1.07, -0.02]].map(([mx, my, mz], i) => (
+        <mesh key={i} position={[mx, my, mz]} castShadow>
+          <cylinderGeometry args={[0.038, 0.03, 0.09, 14]} />
+          <meshStandardMaterial color={i % 2 === 0 ? "#f7f4ec" : "#38bdf8"} roughness={0.3} />
+        </mesh>
+      ))}
+      {/* Glass water carafe */}
+      <mesh position={[0.85, 1.06, 0.02]} castShadow>
+        <cylinderGeometry args={[0.05, 0.075, 0.24, 16]} />
+        <meshStandardMaterial color="#cdeaf5" transparent opacity={0.62} roughness={0.08} metalness={0.1} />
+      </mesh>
+    </group>
+  );
+}
+
+const VIBRANT_SUITS = ["#0ea5e9", "#10b981", "#f59e0b", "#6366f1", "#ec4899", "#14b8a6", "#f97316"];
+
 function AgentFigure({
   agent,
-  position,
+  homePos,
+  index,
   selected,
   onSelect,
   onHover,
 }: {
   agent: OfficeAgent;
-  position: [number, number, number];
+  homePos: [number, number, number];
+  index: number;
   selected: boolean;
   onSelect: (agent: OfficeAgent) => void;
   onHover: (agent: OfficeAgent | null) => void;
 }) {
-  const group = useRef<THREE.Group>(null);
+  const rootRef = useRef<THREE.Group>(null);
+  const bodyRef = useRef<THREE.Group>(null);
   const ringRef = useRef<THREE.Mesh>(null);
   const orbitRef = useRef<THREE.Mesh>(null);
-  const color = STATE_COLOR[agent.state] || STATE_COLOR.idle;
+  const leftArmRef = useRef<THREE.Mesh>(null);
+  const rightArmRef = useRef<THREE.Mesh>(null);
+  const cupRef = useRef<THREE.Group>(null);
+  const chatRef = useRef<THREE.Group>(null);
+
+  const statusColor = STATE_COLOR[agent.state] || STATE_COLOR.idle;
+  const suitColor = agent.state === "failed" ? "#e11d48" : agent.state === "waiting_approval" ? "#f59e0b" : agent.is_temporary ? "#06b6d4" : VIBRANT_SUITS[index % VIBRANT_SUITS.length];
   const working = agent.state === "processing";
   const waiting = agent.state === "waiting_approval";
 
-  useFrame((state) => {
+  // Living autonomous office spots (absolute world coordinates!)
+  const deskSpot = useMemo(() => new THREE.Vector3(homePos[0], 0, homePos[2] + 0.28), [homePos]);
+  const coffeeSpots = useMemo(
+    () => [
+      new THREE.Vector3(-2.1 + (index % 3) * 0.6, 0, 3.62),
+      new THREE.Vector3(-1.35 + (index % 2) * 0.65, 0, 3.55),
+    ],
+    [index],
+  );
+  const huddleSpots = useMemo(
+    () => [
+      new THREE.Vector3(0.75, 0, 1.55),
+      new THREE.Vector3(1.65, 0, 1.35),
+      new THREE.Vector3(2.95, 0, -0.95),
+      new THREE.Vector3(4.35, 0, -0.95),
+      new THREE.Vector3(2.55, 0, 2.05),
+    ],
+    [],
+  );
+
+  // Staggered routine schedule so at ANY moment some work, some get coffee, some chat!
+  const routine = useMemo(() => {
+    const cSpot = coffeeSpots[index % coffeeSpots.length];
+    const hSpot = huddleSpots[index % huddleSpots.length];
+    const hLook = huddleSpots[(index + 1) % huddleSpots.length];
+    const phase = (index * 4.7) % 24;
+    return { cSpot, hSpot, hLook, phase };
+  }, [coffeeSpots, huddleSpots, index]);
+
+  const curPos = useRef(deskSpot.clone());
+  const curYaw = useRef(Math.PI);
+
+  useFrame((state, delta) => {
     const t = state.clock.getElapsedTime();
-    if (group.current) {
-      group.current.position.y = position[1] + (working ? Math.sin(t * 3.6 + position[0]) * 0.025 : 0);
+    const dt = Math.min(delta, 0.05);
+
+    let target = deskSpot;
+    let faceTarget: THREE.Vector3 | null = null;
+    let mode: "desk" | "walk" | "coffee" | "chat" = "desk";
+
+    if (!working && !waiting) {
+      // 24s lively looping office life cycle per free agent!
+      const cyc = (t + routine.phase) % 24;
+      if (cyc < 7.0) {
+        // Working / typing at desk
+        target = deskSpot;
+        mode = "desk";
+      } else if (cyc < 14.5) {
+        // Stroll to espresso bar & sip coffee!
+        target = routine.cSpot;
+        faceTarget = new THREE.Vector3(-1.5, 0, 4.35);
+        mode = "coffee";
+      } else if (cyc < 22.0) {
+        // Huddle & chat with teammate!
+        target = routine.hSpot;
+        faceTarget = routine.hLook;
+        mode = "chat";
+      } else {
+        target = deskSpot;
+        mode = "desk";
+      }
     }
+
+    const dist = curPos.current.distanceTo(target);
+    const isMoving = dist > 0.08;
+    if (isMoving) {
+      const speed = 1.65;
+      const step = Math.min(dist, speed * dt);
+      const dir = target.clone().sub(curPos.current).normalize();
+      curPos.current.addScaledVector(dir, step);
+      const desiredYaw = Math.atan2(dir.x, dir.z);
+      let diff = desiredYaw - curYaw.current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      curYaw.current += diff * Math.min(1, dt * 6);
+    } else if (faceTarget) {
+      const dx = faceTarget.x - curPos.current.x;
+      const dz = faceTarget.z - curPos.current.z;
+      const desiredYaw = Math.atan2(dx, dz);
+      let diff = desiredYaw - curYaw.current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      curYaw.current += diff * Math.min(1, dt * 5);
+    } else {
+      // Face monitors at desk
+      const desiredYaw = Math.PI;
+      let diff = desiredYaw - curYaw.current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      curYaw.current += diff * Math.min(1, dt * 5);
+    }
+
+    if (rootRef.current) {
+      rootRef.current.position.copy(curPos.current);
+      rootRef.current.rotation.y = curYaw.current;
+    }
+
+    if (bodyRef.current) {
+      if (isMoving) {
+        bodyRef.current.position.y = Math.abs(Math.sin(t * 9.5 + index)) * 0.065;
+      } else if (mode === "chat") {
+        bodyRef.current.position.y = Math.sin(t * 4.2 + index) * 0.018;
+      } else if (working) {
+        bodyRef.current.position.y = Math.sin(t * 3.8 + index) * 0.02;
+      } else {
+        bodyRef.current.position.y = Math.sin(t * 1.8 + index) * 0.008;
+      }
+    }
+
+    // Lively arm gestures: swing while walking, sip coffee, gesture while chatting, type at desk!
+    if (leftArmRef.current && rightArmRef.current) {
+      if (isMoving) {
+        const sw = Math.sin(t * 9.5 + index) * 0.55;
+        leftArmRef.current.rotation.x = sw;
+        rightArmRef.current.rotation.x = -sw;
+      } else if (mode === "coffee") {
+        const sip = Math.max(0, Math.sin(t * 2.2 + index)) * 0.5;
+        rightArmRef.current.rotation.x = -1.05 - sip * 0.4;
+        leftArmRef.current.rotation.x = -0.15;
+      } else if (mode === "chat") {
+        rightArmRef.current.rotation.x = -0.55 + Math.sin(t * 5.2 + index) * 0.35;
+        leftArmRef.current.rotation.x = -0.35 + Math.cos(t * 4.4 + index) * 0.25;
+      } else {
+        // Typing at desk!
+        leftArmRef.current.rotation.x = -0.68 + Math.sin(t * 7.5 + index) * 0.09;
+        rightArmRef.current.rotation.x = -0.68 + Math.cos(t * 8.1 + index) * 0.09;
+      }
+    }
+
+    // Show coffee cup when drinking/walking back from espresso bar
+    if (cupRef.current) {
+      cupRef.current.visible = mode === "coffee" && !isMoving;
+    }
+    // Animated chatting speech dots when chatting in huddle!
+    if (chatRef.current) {
+      chatRef.current.visible = mode === "chat" && !isMoving;
+      if (chatRef.current.visible) {
+        chatRef.current.position.y = 1.32 + Math.sin(t * 4.0 + index) * 0.04;
+      }
+    }
+
     if (ringRef.current) {
-      const s = selected ? 1.18 + Math.sin(t * 3) * 0.04 : working || waiting ? 1.0 + Math.sin(t * 3.5) * 0.08 : 1;
+      const s = selected ? 1.18 + Math.sin(t * 3) * 0.04 : working || waiting || mode === "chat" ? 1.0 + Math.sin(t * 3.5) * 0.08 : 1;
       ringRef.current.scale.set(s, s, 1);
     }
     if (orbitRef.current) {
-      orbitRef.current.rotation.z = t * 1.8;
+      orbitRef.current.rotation.z = t * 1.9;
     }
   });
 
   return (
     <group
-      position={position}
+      ref={rootRef}
+      position={[deskSpot.x, 0, deskSpot.z]}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(agent);
@@ -524,38 +729,82 @@ function AgentFigure({
     >
       {/* Status base ring */}
       <mesh ref={ringRef} position={[0, 0.022, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.31, selected ? 0.39 : 0.355, 48]} />
-        <meshBasicMaterial color={selected ? "#1e2a31" : agent.is_temporary ? "#2f8ab8" : color} transparent opacity={selected ? 0.92 : agent.is_temporary ? 0.88 : working || waiting ? 0.78 : 0.4} side={THREE.DoubleSide} />
+        <ringGeometry args={[0.3, selected ? 0.38 : 0.345, 48]} />
+        <meshBasicMaterial color={selected ? "#1e2a31" : suitColor} transparent opacity={selected ? 0.92 : working || waiting ? 0.82 : 0.52} side={THREE.DoubleSide} />
       </mesh>
-      {(working || agent.is_temporary) && (
+      {(working || waiting || agent.is_temporary) && (
         <mesh ref={orbitRef} position={[0, 0.028, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[0.42, 0.455, 32, 1, 0, Math.PI * 0.75]} />
-          <meshBasicMaterial color={agent.is_temporary ? "#2f8ab8" : color} transparent opacity={0.95} side={THREE.DoubleSide} />
+          <ringGeometry args={[0.41, 0.445, 32, 1, 0, Math.PI * 0.8]} />
+          <meshBasicMaterial color={statusColor} transparent opacity={0.95} side={THREE.DoubleSide} />
         </mesh>
       )}
 
-      {/* Sculpted architectural scale-model figurine */}
-      <group ref={group}>
-        {/* Torso */}
-        <mesh position={[0, 0.54, 0]} castShadow>
-          <cylinderGeometry args={[0.135, 0.19, 0.46, 24]} />
-          <meshStandardMaterial color={color} roughness={0.42} metalness={0.12} />
+      {/* Animated lively figurine */}
+      <group ref={bodyRef}>
+        {/* Legs base */}
+        <mesh position={[-0.075, 0.19, 0]} castShadow>
+          <cylinderGeometry args={[0.055, 0.048, 0.38, 14]} />
+          <meshStandardMaterial color="#1f2933" roughness={0.65} />
+        </mesh>
+        <mesh position={[0.075, 0.19, 0]} castShadow>
+          <cylinderGeometry args={[0.055, 0.048, 0.38, 14]} />
+          <meshStandardMaterial color="#1f2933" roughness={0.65} />
+        </mesh>
+        {/* Vibrant tailored torso jacket */}
+        <mesh position={[0, 0.57, 0]} castShadow>
+          <cylinderGeometry args={[0.145, 0.165, 0.44, 24]} />
+          <meshStandardMaterial color={suitColor} roughness={0.4} metalness={0.14} />
         </mesh>
         {/* Shoulders bevel */}
-        <mesh position={[0, 0.77, 0]} castShadow>
-          <sphereGeometry args={[0.136, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
-          <meshStandardMaterial color={color} roughness={0.42} metalness={0.12} />
+        <mesh position={[0, 0.79, 0]} castShadow>
+          <sphereGeometry args={[0.146, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+          <meshStandardMaterial color={suitColor} roughness={0.4} metalness={0.14} />
         </mesh>
-        {/* Brushed metal collar */}
-        <mesh position={[0, 0.88, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        {/* Left arm */}
+        <mesh ref={leftArmRef} position={[-0.19, 0.64, 0]} castShadow>
+          <cylinderGeometry args={[0.042, 0.036, 0.34, 12]} />
+          <meshStandardMaterial color={suitColor} roughness={0.42} />
+        </mesh>
+        {/* Right arm (+ coffee cup attached!) */}
+        <group position={[0.19, 0.64, 0]}>
+          <mesh ref={rightArmRef} castShadow>
+            <cylinderGeometry args={[0.042, 0.036, 0.34, 12]} />
+            <meshStandardMaterial color={suitColor} roughness={0.42} />
+          </mesh>
+          <group ref={cupRef} position={[0, -0.08, 0.18]} visible={false}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.036, 0.028, 0.085, 14]} />
+              <meshStandardMaterial color="#fffaf0" roughness={0.28} />
+            </mesh>
+            <mesh position={[0, 0.042, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+              <circleGeometry args={[0.03, 14]} />
+              <meshStandardMaterial color="#4e331f" />
+            </mesh>
+          </group>
+        </group>
+        {/* Gold / Silver collar */}
+        <mesh position={[0, 0.9, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.075, 0.015, 12, 24]} />
-          <meshStandardMaterial color={agent.kind === "personal" ? "#c8a363" : "#d0d6d8"} metalness={0.85} roughness={0.22} />
+          <meshStandardMaterial color={agent.kind === "personal" ? "#f5b942" : "#e2e8f0"} metalness={0.85} roughness={0.2} />
         </mesh>
         {/* Head */}
-        <mesh position={[0, 1.0, 0]} castShadow>
-          <sphereGeometry args={[0.115, 28, 28]} />
-          <meshStandardMaterial color="#f1eee8" roughness={0.38} metalness={0.05} />
+        <mesh position={[0, 1.03, 0]} castShadow>
+          <sphereGeometry args={[0.118, 28, 28]} />
+          <meshStandardMaterial color="#f5dfd0" roughness={0.42} />
         </mesh>
+      </group>
+
+      {/* Floating animated chat indicator dots */}
+      <group ref={chatRef} position={[0, 1.34, 0]} visible={false}>
+        <RoundedBox args={[0.38, 0.18, 0.06]} radius={0.07}>
+          <meshStandardMaterial color="#0f172a" emissive="#1e3a5f" emissiveIntensity={0.4} />
+        </RoundedBox>
+        {[-0.1, 0, 0.1].map((dx, di) => (
+          <mesh key={di} position={[dx, 0, 0.036]}>
+            <sphereGeometry args={[0.028, 10, 10]} />
+            <meshStandardMaterial color={di === 1 ? "#f5b942" : "#38bdf8"} emissive={di === 1 ? "#f5b942" : "#38bdf8"} emissiveIntensity={1.2} />
+          </mesh>
+        ))}
       </group>
     </group>
   );
@@ -735,6 +984,9 @@ function ArchitecturalShell({
       {/* Conference room */}
       <ConferenceRoom screenTex={confTex} />
 
+      {/* Vibrant Espresso & Coffee Bar Lounge */}
+      <CoffeeBar position={[-1.5, 0, 4.35]} />
+
       {/* Architectural concrete planters */}
       <ArchitecturalPlanter position={[-6.2, 0, 4.35]} scale={1.1} />
       <ArchitecturalPlanter position={[6.25, 0, 4.35]} scale={1.0} />
@@ -881,7 +1133,7 @@ function Scene({
       <ProjectBrainCore position={brainPos} activeCount={activeCount} />
 
       {placements.map(({ agent, pos }, idx) => {
-        const accent = STATE_COLOR[agent.state] || STATE_COLOR.idle;
+        const accent = VIBRANT_SUITS[idx % VIBRANT_SUITS.length];
         const active = agent.state === "processing" || agent.state === "waiting_approval" || agent.state === "collaborating";
         const isPersonal = agent.kind === "personal";
         return (
@@ -895,14 +1147,15 @@ function Scene({
                 screenTexture={isPersonal ? personalScreen : specialistScreen}
                 isPersonal={isPersonal}
               />
-              <AgentFigure
-                agent={agent}
-                position={[0, 0, 0.28]}
-                selected={selectedId === agent.id}
-                onSelect={onSelect}
-                onHover={onHover}
-              />
             </group>
+            <AgentFigure
+              agent={agent}
+              homePos={pos}
+              index={idx}
+              selected={selectedId === agent.id}
+              onSelect={onSelect}
+              onHover={onHover}
+            />
           </group>
         );
       })}
@@ -940,7 +1193,7 @@ export default function AgentsOfficeScene({
   pendingCount?: number;
 }) {
   const [preset, setPreset] = useState<CameraPreset | null>("overview");
-  const [autoOrbit, setAutoOrbit] = useState(false);
+  const [autoOrbit, setAutoOrbit] = useState(true);
   const [hoveredAgent, setHoveredAgent] = useState<OfficeAgent | null>(null);
   const workingCount = agents.filter((a) => a.state === "processing").length;
   const waitingCount = agents.filter((a) => a.state === "waiting_approval").length;

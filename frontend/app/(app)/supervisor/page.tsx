@@ -71,7 +71,7 @@ export default function SupervisorPage() {
               {agentsWaiting.map((t: any) => (
                 <li key={t.id} className="rounded-lg border border-line px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{t.type.replace(/_/g, " ")}</p>
+                    <p className="text-sm font-medium">{t.type.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</p>
                     <StatusBadge value={t.status} />
                   </div>
                   {t.result_summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{t.result_summary}</p>}

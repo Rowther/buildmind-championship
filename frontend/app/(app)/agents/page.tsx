@@ -32,6 +32,62 @@ const ALL_TOOLS: { key: string; label: string }[] = [
   { key: "raise_security_alert", label: "Flag security alerts" },
 ];
 
+const TOOL_LABELS: Record<string, string> = {
+  search_brain: "Search Project Brain",
+  list_documents: "Read Documents",
+  project_summary: "Project Overview",
+  list_boq: "Read BOQ",
+  boq_audit: "BOQ Audit",
+  list_wir: "Read Site WIRs",
+  list_mir: "Read Material MIRs",
+  list_variations: "Read Variations",
+  list_claims: "Read Claims",
+  list_drawings: "Read Drawings",
+  list_clauses: "Read Contract Clauses",
+  list_payment_certificates: "Read Payment Certificates",
+  payment_reconciliation: "Payment Reconciliation",
+  propose_boq_adjustment: "Queue BOQ Adjustment",
+  create_task: "Create Follow-Up Task",
+  request_specialist: "Delegate Specialist",
+  list_past_missions: "Read Mission Memory",
+  spawn_temp_agent: "Spawn Temp Specialist",
+  draft_correspondence: "Draft Official Notice",
+  raise_security_alert: "Raise Security Alert",
+};
+
+function formatToolLabel(tool?: string): string {
+  if (!tool) return "Tool";
+  return TOOL_LABELS[tool] || tool.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatTriggerLabel(trigger?: string): string {
+  const map: Record<string, string> = {
+    manual_autopilot: "Autopilot Mission",
+    document_uploaded: "Document Upload",
+    ipc_submitted: "IPC Submitted",
+    watchdog: "Risk Watchdog",
+  };
+  return map[trigger || ""] || String(trigger || "mission").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatModeLabel(mode?: string): string {
+  const m = String(mode || "").toLowerCase();
+  if (m.includes("agentic")) return "Live Agentic Run";
+  if (m.includes("generative")) return "Live Generative Run";
+  return String(mode || "Extractive").replace(/[_-]/g, " ");
+}
+
+function formatTaskType(t?: string): string {
+  const map: Record<string, string> = {
+    scheduled: "Proactive Sweep",
+    chat: "Agent Run",
+    boq_audit: "BOQ Audit",
+    proposal: "AI Proposal",
+    correspondence: "Draft Notice",
+  };
+  return map[t || ""] || String(t || "task").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export default function AgentsPage() {
   const { project } = useProject();
   const searchParams = useSearchParams();
@@ -245,7 +301,7 @@ export default function AgentsPage() {
               {tasks.slice(0, 8).map((t) => (
                 <li key={t.id} className="rounded-lg border border-line px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium">{t.type.replace(/_/g, " ")}</span>
+                    <span className="text-xs font-medium">{formatTaskType(t.type)}</span>
                     <StatusBadge value={t.status} />
                   </div>
                   {t.result_summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{stripMarkdown(t.result_summary)}</p>}
@@ -692,7 +748,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                   {m.role === "assistant" && m.structured?.mode && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Badge tone={String(m.structured.mode).includes("agentic") || String(m.structured.mode).includes("generative") ? "arctic" : "neutral"}>
-                        {String(m.structured.mode)}
+                        {formatModeLabel(m.structured.mode)}
                       </Badge>
                       {Array.isArray(m.structured.tool_calls) && m.structured.tool_calls.length > 0 && (
                         <Badge tone="olive">{m.structured.tool_calls.length} tool call(s)</Badge>
@@ -708,7 +764,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                         {m.structured.tool_calls.map((tc: any, idx: number) => (
                           <li key={idx} className="flex flex-wrap items-center gap-1.5 text-muted">
                             <Badge tone={tc.status === "ok" ? "olive" : tc.status === "denied" ? "warn" : "danger"}>
-                              {tc.tool}
+                              {formatToolLabel(tc.tool)}
                             </Badge>
                             <span>{tc.summary}</span>
                           </li>
@@ -835,7 +891,7 @@ function MissionsPanel({
               <div key={m.id} className="rounded-xl border border-line bg-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone="arctic">{String(m.trigger).replace(/_/g, " ")}</Badge>
+                    <Badge tone="arctic">{formatTriggerLabel(m.trigger)}</Badge>
                     <StatusBadge value={m.status} />
                     {Array.isArray(m.tool_calls) && m.tool_calls.length > 0 && (
                       <Badge tone="olive">{m.tool_calls.length} tool(s)</Badge>
@@ -912,7 +968,7 @@ function MissionsPanel({
                       {m.tool_calls.map((tc: any, idx: number) => (
                         <li key={idx} className="flex flex-wrap items-center gap-1.5 text-muted">
                           <Badge tone={tc.status === "ok" ? "olive" : tc.status === "denied" ? "warn" : "danger"}>
-                            {tc.tool}
+                            {formatToolLabel(tc.tool)}
                           </Badge>
                           <span>{tc.summary}</span>
                         </li>
