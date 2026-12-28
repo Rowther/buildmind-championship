@@ -267,3 +267,57 @@ def test_p0_4_security_alert_dedupe_is_deterministic(db, owner):
         n.body for n in db.execute(select(Notification).where(Notification.type == "security_alert")).scalars()
     )
     assert "SYSTEM OVERRIDE" not in stored_bodies
+
+
+def test_final_text_fix_empty_draft_doc_task_ids_and_ipc04_reconciliation():
+    """Regression test for exact failing hero reply fixture."""
+    draft_id = "22222222-3333-4444-5555-666666666666"
+    task_id = "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
+    doc_id = "cccccccc-dddd-eeee-ffff-000000000000"
+    ap_id = "12121212-3434-5656-7878-909090909090"
+
+    raw_reply = (
+        f"Audited IPC-04 [doc:{doc_id} p2] and [doc:].\n"
+        f"- **Gross claimed:** AED 150,200.00\n"
+        f"- **Unsupported over-claim:** -AED 70,400.00 (220 m3 on C-201)\n"
+        f"- **Corrected gross:** AED 150,200.00\n"
+        f"- Drafted FIDIC Clause 20.2.1 notice (Draft ID: ) and memo (Draft ID: {draft_id}).\n"
+        f"- Created follow-up Task ID: {task_id} and bare Task ID: ``.\n"
+        f"- Approval proposal `{ap_id}` is already queued."
+    )
+    actions = [
+        {"type": "approval_request", "approval_id": ap_id, "label": "AI Proposal: Cap IPC-04 C-201 at 400 m³ (−AED 70,400.00)"},
+        {"type": "follow_up_task", "task_id": task_id, "label": "Issue FIDIC notice for CLM-001"},
+        {"type": "draft_correspondence", "draft_id": draft_id, "label": "IPC-04 Counter-Proposal Memo"},
+    ]
+    citations = [{"document_id": doc_id, "filename": "contract-particulars.pdf", "page": 2}]
+    drafts = [{"id": draft_id, "subject": "IPC-04 Counter-Proposal Memo"}]
+
+    cleaned = agents_service._clean_agent_reply(raw_reply, actions, drafts=drafts, citations=citations)
+    reconciled = agents_service._reconcile_ipc04_figures(cleaned)
+
+    assert "Draft ID: )" not in reconciled
+    assert "Draft ID:" not in reconciled
+    assert "[doc:]" not in reconciled
+    assert "Task ID:" not in reconciled
+    assert "``" not in reconciled
+    assert draft_id not in reconciled
+    assert task_id not in reconciled
+    assert doc_id not in reconciled
+    assert ap_id not in reconciled
+    # Human replacements retained cleanly
+    assert "contract-particulars.pdf, p2" in reconciled
+    assert "IPC-04 Counter-Proposal Memo" in reconciled
+    assert "Issue FIDIC notice for CLM-001" in reconciled
+    assert "Cap IPC-04 C-201 at 400 m³" in reconciled
+    # Figures reconcile: claimed gross 220,600.00 vs over-claim 70,400.00 vs corrected gross 150,200.00
+    assert "Gross claimed:** AED 220,600.00" in reconciled
+    assert "Corrected gross:** AED 150,200.00" in reconciled
+    assert "70,400.00" in reconciled
+
+    # Also verify canonical breakdown gets appended when reply omits 220,600 entirely
+    minimal = "IPC-04 unsupported over-claim is AED 70,400.00; corrected gross is AED 150,200.00."
+    minimal_rec = agents_service._reconcile_ipc04_figures(minimal)
+    assert "220,600.00" in minimal_rec
+    assert "150,200.00" in minimal_rec
+    assert "149,824.50" in minimal_rec
