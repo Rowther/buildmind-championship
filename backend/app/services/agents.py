@@ -2130,6 +2130,7 @@ def _ensure_hero_quarantine_linked(
         )
 
     # Guarantee an existing persistent ProjectEvent exists (never create duplicates if already recorded!)
+    from app.models import ProjectEvent
     existing_ev = db.execute(
         select(ProjectEvent.id).where(
             ProjectEvent.project_id == task.project_id,
