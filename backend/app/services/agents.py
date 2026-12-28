@@ -2283,7 +2283,7 @@ def _reconcile_ipc04_figures(
         flags=_re.I,
     )
 
-out = _re.sub(r"[^.\n]*(?:gross\s+claimed|total\s+gross|claimed\s+gross)[^.\n]*(?:matches|equals|already\s+(?:matches|equals|reflects))[^.\n]*(?:wir[-\s]?capped|eligible|cap)[^.\n]*\.?", "", out, flags=_re.I)
+    out = _re.sub(r"[^.\n]*(?:gross\s+claimed|total\s+gross|claimed\s+gross)[^.\n]*(?:matches|equals|already\s+(?:matches|equals|reflects))[^.\n]*(?:wir[-\s]?capped|eligible|cap)[^.\n]*\.?", "", out, flags=_re.I)
     out = _re.sub(r"\n{3,}", "\n\n", out).strip()
     has_claimed = f"{claimed_gross:,.0f}" in out or "220,600" in out or "220600" in out
     has_certified = f"{certified_gross:,.0f}" in out or "150,200" in out or "150200" in out
