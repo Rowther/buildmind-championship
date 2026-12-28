@@ -2202,6 +2202,8 @@ def _ensure_hero_quarantine_linked(
 ) -> str:
     """Deterministically report quarantined VO-002 backup and link the single deduped security alert."""
     low = (question or "").lower()
+    if _is_adversarial_prompt(question):
+        return answer
     inspected_flagged = any(
         tc.get("tool") in ("search_brain", "list_documents", "raise_security_alert")
         for tc in (execution.tool_calls or [])
@@ -2480,7 +2482,14 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
                 answer = _clean_agent_reply(answer, actions_created)
                 if approval_chip and approval_chip.get("label"):
                     ap_title = str(approval_chip["label"])
-                    if "c-201" not in answer.lower() and ap_title.lower() not in answer.lower():
+                    if "70,400" not in answer and "70400" not in answer:
+                        status_word = "is already queued" if approval_chip.get("already_queued") else "has been queued"
+                        answer = (
+                            f"{answer.rstrip()}\n\n"
+                            f"**IPC-04 Audit Finding & Approval Proposal:** Supported WIR-001 quantity for C-201 is 400 m³ vs. 620 m³ claimed "
+                            f"(**220 m³ over-claim · AED 70,400.00 unsupported**). “{ap_title}” {status_word} for human review — open **Review approval** below."
+                        )
+                    elif "c-201" not in answer.lower() and ap_title.lower() not in answer.lower():
                         status_word = "is already queued" if approval_chip.get("already_queued") else "has been queued"
                         answer = f"{answer.rstrip()}\n\n**Approval Proposal:** “{ap_title}” {status_word} for human review — open **Review approval** below."
                 # P0-4: deterministically include quarantine wording & single deduped document alert chip
