@@ -48,7 +48,8 @@ function formatSidebarRole(roles: string[], isPlatformAdmin: boolean): string {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, organizations, logout, ready } = useAuth();
-  const { projects, project, selectProject, reload: reloadProjects, ready: projReady, roles, hasCap } = useProject();
+  const { projects, project, selectProject, reload: reloadProjects, ready: projReady, accessReady, roles, hasCap } = useProject();
+  const canCreateProject = Boolean(user?.is_platform_admin || hasCap("project.create"));
   const pathname = usePathname();
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -167,13 +168,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <label className="label !mb-0" htmlFor="project">
               Active project
             </label>
-            <button
-              type="button"
-              onClick={() => setNewProjectOpen(true)}
-              className="rounded-md bg-arctic/30 px-2 py-0.5 text-[11px] font-semibold text-arctic-deep transition-colors hover:bg-arctic/50"
-            >
-              + New
-            </button>
+            {canCreateProject && (
+              <button
+                type="button"
+                onClick={() => setNewProjectOpen(true)}
+                className="rounded-md bg-arctic/30 px-2 py-0.5 text-[11px] font-semibold text-arctic-deep transition-colors hover:bg-arctic/50"
+              >
+                + New
+              </button>
+            )}
           </div>
           {projects.length === 0 ? (
             <button
@@ -254,9 +257,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p className="truncate text-sm font-medium">{user.full_name}</p>
           <p className="truncate text-xs text-muted">{user.email}</p>
           <div className="mt-2">
-            <Badge tone={user.is_platform_admin ? "arctic" : "neutral"}>
-              {formatSidebarRole(roles, Boolean(user.is_platform_admin))}
-            </Badge>
+            {accessReady || user.is_platform_admin ? (
+              <Badge tone={user.is_platform_admin ? "arctic" : "neutral"}>
+                {formatSidebarRole(roles, Boolean(user.is_platform_admin))}
+              </Badge>
+            ) : (
+              <span className="inline-block h-5 w-24 animate-pulse rounded-full bg-ivory" />
+            )}
           </div>
           <button
             className="btn btn-ghost mt-3 w-full text-xs"

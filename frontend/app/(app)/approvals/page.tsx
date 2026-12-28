@@ -45,6 +45,24 @@ function formatProposedValue(key: string, value: unknown): string {
   return String(value);
 }
 
+function formatApprovalTitle(title?: string): string {
+  if (!title) return "";
+  return title.replace(/\((\d+(?:\.\d+)?)\s+AED\)/i, (_, amt) => {
+    const n = Number(amt);
+    return Number.isNaN(n) ? `(AED ${amt})` : `(AED ${n.toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+  });
+}
+
+function formatReqType(rt?: string): string {
+  if (!rt) return "";
+  return rt
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\bBoq\b/g, "BOQ")
+    .replace(/\bWir\b/g, "WIR")
+    .replace(/\bMir\b/g, "MIR");
+}
+
 function formatLegacyFormula(text: string): string {
   if (!text || !text.includes("gross=")) return text;
   const pick = (key: string) => {
@@ -129,11 +147,11 @@ export default function ApprovalsPage() {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium">{r.title}</span>
+                    <span className="truncate text-sm font-medium">{formatApprovalTitle(r.title)}</span>
                     <StatusBadge value={r.status} />
                   </div>
                   <p className="mt-0.5 text-xs text-muted">
-                    {r.request_type.replace(/_/g, " ")} · step {r.current_step} · {when(r.created_at)}
+                    {formatReqType(r.request_type)} · Step {r.current_step} · {when(r.created_at)}
                   </p>
                 </button>
               </li>
@@ -230,8 +248,8 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
   return (
     <div className="space-y-6">
       <Card
-        title={r.title}
-        subtitle={`${r.request_type.replace(/_/g, " ")} · record version ${r.record_version}`}
+        title={formatApprovalTitle(r.title)}
+        subtitle={`${formatReqType(r.request_type)} · Record v${r.record_version}`}
         actions={<StatusBadge value={r.status} />}
       >
         {r.description && <p className="text-sm text-muted">{formatLegacyFormula(r.description)}</p>}

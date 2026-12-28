@@ -50,7 +50,7 @@ export default function AuditPage() {
           subtitle="Organization-wide, append-only record of sensitive actions. Tenant scoped — never cross-organization."
         />
         <Card title="Restricted access">
-          <Empty>Your current role does not include audit log viewing permissions (audit.view). Ask an organization owner or admin if you need access.</Empty>
+          <Empty>Your current role does not include Audit Trail viewing access. Ask an organization owner or admin if you need access.</Empty>
         </Card>
       </>
     );

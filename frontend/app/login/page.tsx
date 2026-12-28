@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -36,6 +37,8 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     setBusy(true);
+    setWaking(false);
+    const wakeTimer = window.setTimeout(() => setWaking(true), 2500);
     try {
       await login(email, password);
       router.replace("/dashboard");
@@ -43,6 +46,8 @@ export default function LoginPage() {
       setPassword("");
       setError(err.message || "Login failed");
     } finally {
+      window.clearTimeout(wakeTimer);
+      setWaking(false);
       setBusy(false);
     }
   }
@@ -124,8 +129,13 @@ export default function LoginPage() {
           )}
 
           <button type="submit" className="btn btn-primary mt-5 w-full" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? (waking ? "Waking server…" : "Signing in…") : "Sign in"}
           </button>
+          {waking && (
+            <p className="mt-2 text-center text-[11px] text-muted">
+              Free-tier backend is waking from sleep (~15–30s on first load). Please hold on.
+            </p>
+          )}
 
           <div className="mt-5 rounded-xl border border-line bg-ivory/70 p-3.5 text-xs">
             <p className="font-semibold text-ink">Championship Demo Accounts</p>

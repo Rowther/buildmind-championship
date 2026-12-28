@@ -26,6 +26,7 @@ export default function DashboardPage() {
     deps: [project?.id],
   });
   const [creating, setCreating] = useState(false);
+  const [compareMode, setCompareMode] = useState<"agent" | "chatbot">("agent");
 
   if (!project) {
     return (
@@ -92,6 +93,85 @@ export default function DashboardPage() {
             <Stat label="MIR approved" value={site.mir_approved} hint={`${site.mir_pending} pending`} />
             <Stat label="Drawings" value={site.drawings_total} hint={site.drawings_latest_revision ? `Latest rev ${site.drawings_latest_revision}` : "No revisions"} />
             <Stat label="Open claims" value={claims.open} hint={`of ${claims.total} · claimed ${money(claims.claimed_amount)}`} />
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Card
+              title="Commercial Impact & Modeled ROI"
+              subtitle="Live project exposure tracked by BuildMind · Demo data & pre-pilot pricing assumptions"
+              className="lg:col-span-2"
+              actions={<Badge tone="neutral">Demo / Modeled</Badge>}
+            >
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-[#b84b4b]/30 bg-[#fdf0f0]/70 p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8f2f2f]">Over-claim caught</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-[#6f2020]">AED 70,400.00</p>
+                  <p className="mt-0.5 text-[11px] text-[#8f2f2f]">IPC-04 · 220 m³ unsupported</p>
+                </div>
+                <div className="rounded-xl border border-[#d69a74]/50 bg-[#fdf3ec]/70 p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8a4426]">Time-bar guarded</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-[#6f3319]">{money(claims.claimed_amount)}</p>
+                  <p className="mt-0.5 text-[11px] text-[#8a4426]">CLM-001 FIDIC Clause 20.2.1</p>
+                </div>
+                <div className="rounded-xl border border-arctic/60 bg-arctic/15 p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-arctic-deep">Variations in review</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-ink">{money(commercial.potential_variations_value)}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">Human approval required</p>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-ivory/70 px-3.5 py-2.5 text-xs">
+                <span className="text-ink">
+                  <b>Break-even estimate:</b> 1 prevented AED 70,400 over-claim covers <b>~8.9 months</b> of proposed Pro tier (AED 7,900/project/mo).
+                </span>
+                <span className="text-[11px] text-muted">Est. AI API cost: ~AED 0.15–0.40/run · Pre-pilot estimate</span>
+              </div>
+            </Card>
+
+            <Card
+              title="Why It’s an Agent"
+              subtitle="Factual workflow comparison"
+              actions={
+                <div className="flex rounded-lg border border-line bg-white p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    className={`rounded-md px-2 py-0.5 font-medium ${compareMode === "agent" ? "bg-[#1e2a31] text-white" : "text-muted"}`}
+                    onClick={() => setCompareMode("agent")}
+                  >
+                    BuildMind
+                  </button>
+                  <button
+                    type="button"
+                    className={`rounded-md px-2 py-0.5 font-medium ${compareMode === "chatbot" ? "bg-[#1e2a31] text-white" : "text-muted"}`}
+                    onClick={() => setCompareMode("chatbot")}
+                  >
+                    Chatbot
+                  </button>
+                </div>
+              }
+            >
+              {compareMode === "agent" ? (
+                <ul className="space-y-1.5 text-xs text-ink">
+                  <li>✓ Chains <b>20 typed tools</b> autonomously</li>
+                  <li>✓ Deterministic <b>Decimal</b> IPC/WIR math</li>
+                  <li>✓ <b>Quarantines</b> prompt-injection PDFs</li>
+                  <li>✓ Queues <b>human-gated</b> approval proposals</li>
+                  <li>✓ Append-only <b>Audit Trail</b> with actor names</li>
+                </ul>
+              ) : (
+                <ul className="space-y-1.5 text-xs text-muted">
+                  <li>• Single-shot text reply only</li>
+                  <li>• Guesses arithmetic inside token stream</li>
+                  <li>• Vulnerable to hidden PDF overrides</li>
+                  <li>• Cannot queue governed approval chains</li>
+                  <li>• No tenant RBAC or record provenance</li>
+                </ul>
+              )}
+              <div className="mt-3">
+                <Link href="/agents" className="btn btn-olive w-full text-xs">
+                  Run Hero Audit Agent →
+                </Link>
+              </div>
+            </Card>
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">

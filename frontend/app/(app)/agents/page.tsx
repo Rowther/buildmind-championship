@@ -925,7 +925,24 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
         }
       >
         <div className="scroll-thin h-[26rem] overflow-y-auto pr-1">
-          {messages.length === 0 && <Empty>Ask about BOQ quantities, variations, WIR evidence, claims or contracts.</Empty>}
+          {messages.length === 0 && (
+            <div className="space-y-3 py-6 text-center">
+              <Empty>Ask about BOQ quantities, variations, WIR evidence, claims or contracts.</Empty>
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg border border-arctic-deep/30 bg-arctic/20 px-3 py-1.5 text-xs font-medium text-arctic-deep transition-colors hover:bg-arctic/35"
+                  onClick={() =>
+                    setInput(
+                      "Audit IPC-04 for Marina Heights Tower, check any claim deadline risks, check VO-002 backup for anomalies, and queue the right approval proposal.",
+                    )
+                  }
+                >
+                  ★ Try hero audit prompt (IPC-04 + CLM-001 + VO-002)
+                </button>
+              </div>
+            </div>
+          )}
           <ul className="space-y-4">
             {messages.map((m) => (
               <li key={m.id} className={m.role === "user" ? "text-right" : ""}>

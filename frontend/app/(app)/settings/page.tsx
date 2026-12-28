@@ -8,6 +8,24 @@ import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { Badge, Card, Empty, ErrorNote, Table, when } from "@/components/ui";
 
+function formatRoleLabel(label?: string | null): string {
+  if (!label) return "";
+  return label
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\bQs\b/g, "QS")
+    .replace(/\bBoq\b/g, "BOQ")
+    .replace(/\bWir\b/g, "WIR")
+    .replace(/\bMir\b/g, "MIR");
+}
+
+function formatNumDisplay(v: any): string {
+  if (v === null || v === undefined || v === "") return "";
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
 export default function SettingsPage() {
   const { project, reload, selectProject, hasCap, accessReady } = useProject();
   const { user, organizations } = useAuth();
@@ -55,8 +73,8 @@ export default function SettingsPage() {
         consultant_name: project.consultant_name ?? "",
         location: project.location ?? "",
         contract_type: project.contract_type ?? "",
-        retention_percent: project.retention_percent ?? "",
-        vat_percent: project.vat_percent ?? "",
+        retention_percent: formatNumDisplay(project.retention_percent),
+        vat_percent: formatNumDisplay(project.vat_percent),
       });
     }
   }, [project]);
@@ -122,7 +140,12 @@ export default function SettingsPage() {
               </Field>
               <Field label="Contract value (overall project)">
                 <input className="input" type="number" step="0.01" value={form.contract_value ?? ""} onChange={(e) => set("contract_value", e.target.value)} />
-                <p className="mt-1 text-[11px] text-muted">Accepted contract sum. Active BOQ package items are tracked separately on the Dashboard and Commercial pages.</p>
+                <p className="mt-1 text-[11px] text-muted">
+                  {form.contract_value && !Number.isNaN(Number(form.contract_value))
+                    ? `Formatted: ${form.currency || "AED"} ${Number(form.contract_value).toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · `
+                    : ""}
+                  Active BOQ package items are tracked separately on Dashboard &amp; Commercial.
+                </p>
               </Field>
               <Field label="Currency">
                 <input className="input" value={form.currency || ""} onChange={(e) => set("currency", e.target.value)} maxLength={3} />
@@ -231,7 +254,7 @@ export default function SettingsPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {roles.map((r: any) => (
                 <div key={r.key} className="rounded-lg border border-line px-3 py-2.5">
-                  <p className="text-sm font-medium capitalize">{r.label || r.key.replace(/_/g, " ")}</p>
+                  <p className="text-sm font-medium">{formatRoleLabel(r.label || r.key)}</p>
                   {r.description && <p className="mt-0.5 text-xs text-muted">{r.description}</p>}
                 </div>
               ))}
@@ -515,7 +538,7 @@ function TeamManager({
                     ))}
                   </select>
                 ) : (
-                  <Badge tone="neutral">{m.role.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</Badge>
+                  <Badge tone="neutral">{formatRoleLabel(m.role)}</Badge>
                 )}
               </td>
               <td className="px-3 py-2 text-muted">{when(m.created_at)}</td>
