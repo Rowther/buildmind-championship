@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useProject } from "@/lib/project";
-import { api } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 import type { Notification } from "@/lib/types";
 import { Badge, ErrorNote, Spinner } from "./ui";
 
@@ -60,6 +60,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (ready && !user) router.replace("/login");
   }, [ready, user, router]);
 
+  // P0-1: Defeat browser bfcache so Back/Forward after logout never renders cached private pages
+  useEffect(() => {
+    const enforceAuth = () => {
+      if (!getToken()) {
+        window.location.replace("/login");
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted || !getToken()) enforceAuth();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", enforceAuth);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", enforceAuth);
+    };
+  }, []);
+
   useEffect(() => {
     setNavOpen(false);
   }, [pathname]);
@@ -110,7 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </main>
     );
   }
-  if (!user) return null;
+  if (!user || !getToken()) return null;
 
   return (
     <div className="flex min-h-screen">
@@ -247,6 +265,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               setNotifications([]);
               if (typeof window !== "undefined") {
                 window.localStorage.removeItem("buildmind.projectId");
+                window.localStorage.removeItem("buildmind.token");
+                window.sessionStorage.clear();
               }
               void logout().finally(() => {
                 // Hard full-page navigation clears Next.js router cache so Back never leaks Owner Settings!

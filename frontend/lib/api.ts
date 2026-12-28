@@ -67,6 +67,7 @@ export async function api<T = any>(
     headers,
     body,
     signal: opts.signal,
+    cache: "no-store",
   });
 
   const text = await res.text();
