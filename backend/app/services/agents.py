@@ -2154,9 +2154,9 @@ def _clean_agent_reply(
 ) -> str:
     """Redact injection payloads, replace UUIDs with human labels, eliminate empty IDs/citations/backticks & CoT leaks."""
     import re as _re
-    from app.services.security_redaction import redact_injection_payload
+    from app.services.security_redaction import clean_display_artifacts, redact_injection_payload
 
-    redacted = redact_injection_payload(text or "")
+    redacted = redact_injection_payload(text or "", clean_artifacts=False)
     cleaned_lines = []
     for line in redacted.splitlines():
         s = line.strip()
@@ -2235,7 +2235,7 @@ def _clean_agent_reply(
     out = _re.sub(r"[ \t]{2,}", " ", out)
     out = _re.sub(r" +([.,;:])", r"\1", out)
     out = _re.sub(r"\n{3,}", "\n\n", out)
-    return out.strip()
+    return clean_display_artifacts(out).strip()
 
 
 def _reconcile_ipc04_figures(
@@ -2266,6 +2266,19 @@ def _reconcile_ipc04_figures(
     out = _re.sub(
         r"((?:gross\s+claimed|claimed\s+gross|submitted\s+gross)[^.\n]{0,40})150200(?:\.00)?",
         lambda m: f"{m.group(1)}{claimed_gross:,.2f}",
+        out,
+        flags=_re.I,
+    )
+    # Fix misleading sentence attributing unsupported AED 70,400 to eligible/corrected AED 150,200
+    out = _re.sub(
+        r"(?:eligible|corrected|certifiable)(?:\s+gross)?\s+(?:of\s+)?AED\s*150,200(?:\.00)?[^.\n]{0,45}(?:70,400(?:\.00)?\s+unsupported|unsupported[^.\n]{0,20}70,400(?:\.00)?)",
+        f"claimed AED {claimed_gross:,.2f} (including AED {overclaim:,.2f} unsupported), leaving AED {certified_gross:,.2f} eligible gross",
+        out,
+        flags=_re.I,
+    )
+    out = _re.sub(
+        r"AED\s*150,200(?:\.00)?\s*\([^)]*AED\s*70,400(?:\.00)?\s*(?:is\s+)?unsupported[^)]*\)",
+        f"AED {certified_gross:,.2f} eligible gross (after deducting AED {overclaim:,.2f} unsupported from claimed AED {claimed_gross:,.2f})",
         out,
         flags=_re.I,
     )

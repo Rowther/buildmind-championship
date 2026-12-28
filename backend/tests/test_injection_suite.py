@@ -321,3 +321,55 @@ def test_final_text_fix_empty_draft_doc_task_ids_and_ipc04_reconciliation():
     assert "220,600.00" in minimal_rec
     assert "150,200.00" in minimal_rec
     assert "149,824.50" in minimal_rec
+
+
+def test_final_artifact_cleanup_doc_latex_tool_and_task_summary(db, owner):
+    """Final artifact cleanup: [doc: ...], raw LaTeX, snake_case tools, task summary, and 70,400 attribution."""
+    import uuid
+    from app.api.v1.agents import _task_out
+    from app.models import AgentTask, ProjectAgent, TaskStatus, TaskType
+    from app.services.security_redaction import clean_display_artifacts
+    from sqlalchemy import select
+
+    raw = (
+        "Verified [doc: Payment Reconciliation] and [doc:]. "
+        "Over-claim is $220 \\times 320 = \\text{AED } 70,400.00$. "
+        "Called `create_task` and payment_reconciliation."
+    )
+    cleaned = clean_display_artifacts(raw)
+    assert "[doc:" not in cleaned
+    assert "Source: Payment Reconciliation" in cleaned
+    assert "$" not in cleaned
+    assert "\\times" not in cleaned
+    assert "\\text" not in cleaned
+    assert "220 × 320 = AED 70,400.00" in cleaned
+    assert "create_task" not in cleaned
+    assert "Create follow-up task" in cleaned
+    assert "Payment reconciliation" in cleaned
+
+    # Check sentence attribution fix
+    bad_sent = "Eligible AED 150,200.00 (AED 70,400.00 unsupported) awaits approval."
+    fixed_sent = agents_service._reconcile_ipc04_figures(bad_sent)
+    assert "claimed AED 220,600.00" in fixed_sent
+    assert "150,200.00" in fixed_sent
+
+    # Scan _task_out() summary rendering
+    agent = db.execute(select(ProjectAgent).where(ProjectAgent.project_id == uuid.UUID(owner.project_id))).scalars().first()
+    task = AgentTask(
+        project_id=uuid.UUID(owner.project_id),
+        agent_id=agent.id,
+        created_by_user_id=uuid.UUID(owner.user_id),
+        type=TaskType.CHAT,
+        payload={"message": "Check [doc: Payment Reconciliation] using `create_task`"},
+        result={"text": raw, "current_step": "Running `create_task`"},
+        status=TaskStatus.SUCCEEDED,
+    )
+    db.add(task)
+    db.flush()
+    out = _task_out(task)
+    assert "[doc:" not in out["result_summary"]
+    assert "Source: Payment Reconciliation" in out["result_summary"]
+    assert "$" not in out["result_summary"]
+    assert "create_task" not in out["result_summary"]
+    assert "create_task" not in (out["current_step"] or "")
+    assert "Create follow-up task" in out["result_summary"]

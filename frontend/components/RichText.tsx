@@ -2,13 +2,64 @@
 
 import React from "react";
 
-const DOC_REF_RE = /\s*\[doc:[0-9a-f-]{12,}(?:\s+p(\d+))?\]/gi;
-const TRUNCATED_DOC_REF_RE = /\s*\[doc:[0-9a-f-]{0,}.*$/i;
+const TOOL_LABELS: Record<string, string> = {
+  create_task: "Create follow-up task",
+  propose_boq_adjustment: "Propose BOQ adjustment",
+  raise_security_alert: "Raise security alert",
+  payment_reconciliation: "Payment reconciliation",
+  boq_audit: "BOQ audit",
+  search_brain: "Search project brain",
+  list_documents: "List documents",
+  project_summary: "Project summary",
+  list_boq: "Read BOQ",
+  list_wir: "Read WIRs",
+  list_mir: "Read MIRs",
+  list_variations: "Read variations",
+  list_claims: "Read claims",
+  list_drawings: "Read drawings",
+  list_clauses: "Read contract clauses",
+  list_payment_certificates: "Read payment certificates",
+  request_specialist: "Delegate to specialist",
+  list_past_missions: "Read mission memory",
+  spawn_temp_agent: "Spawn temporary specialist",
+  draft_correspondence: "Draft official notice",
+};
 
 function cleanLine(text: string): string {
-  return text
-    .replace(DOC_REF_RE, (_, p) => (p ? ` (p.${p})` : ""))
-    .replace(TRUNCATED_DOC_REF_RE, "");
+  let out = (text || "").replace(/\[doc:\s*([^\]]*)\]/gi, (_, inner: string) => {
+    const t = String(inner || "").trim();
+    if (!t) return "";
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\s+p\d+)?$/i.test(t)) {
+      const pm = t.match(/p(\d+)/i);
+      return pm ? ` (p.${pm[1]})` : "";
+    }
+    if (/^p\d+$/i.test(t)) return ` (p.${t.slice(1)})`;
+    return `Source: ${t}`;
+  });
+  out = out.replace(/\s*\[doc:[^\]]*$/i, "");
+  // Strip LaTeX math ($...$, \times, \text{...})
+  out = out.replace(/\$([^$\n]{1,160})\$/g, (_, expr: string) =>
+    expr
+      .replace(/\\text\{\s*([^}]*?)\s*\}/g, "$1")
+      .replace(/\\mathrm\{\s*([^}]*?)\s*\}/g, "$1")
+      .replace(/\\times/g, "×")
+      .replace(/\\cdot/g, "·")
+      .replace(/\\,/g, " ")
+      .replace(/\\([a-zA-Z]+)/g, "$1")
+      .replace(/[ \t]{2,}/g, " ")
+      .trim(),
+  );
+  out = out
+    .replace(/\\text\{\s*([^}]*?)\s*\}/g, "$1")
+    .replace(/\\mathrm\{\s*([^}]*?)\s*\}/g, "$1")
+    .replace(/\\times/g, "×")
+    .replace(/\\cdot/g, "·");
+  // Replace code-styled or bare snake_case tool names
+  for (const [raw, label] of Object.entries(TOOL_LABELS)) {
+    out = out.replace(new RegExp(`\`${raw}\``, "gi"), label);
+    out = out.replace(new RegExp(`\\b${raw}\\b`, "gi"), label);
+  }
+  return out.replace(/`\s*`/g, "").replace(/[ \t]{2,}/g, " ");
 }
 
 export function stripMarkdown(text: string): string {
