@@ -26,16 +26,30 @@ router = APIRouter(prefix="/approvals", tags=["approvals"])
 
 
 def _request_out(db: Session, request: ApprovalRequest, project: Project, user: User) -> dict:
-    from app.models import PaymentCertificate
+    from app.models import PaymentCertificate, ProjectDocument, Variation
 
     steps = approvals_service.chain_steps(db, request.chain_id) if request.chain_id else []
     decisions = db.execute(select(ApprovalDecision).where(ApprovalDecision.request_id == request.id)).scalars()
     step = approvals_service.current_step(db, request)
     audit_flags: list[dict] = []
+    security_warnings: list[dict] = []
     if request.source_record_type == "payment_certificate" and request.source_record_id:
         cert = db.get(PaymentCertificate, request.source_record_id)
         if cert is not None:
             audit_flags = list(cert.flags or [])
+    if request.source_record_type == "variation" and request.source_record_id:
+        var = db.get(Variation, request.source_record_id)
+        if var is not None and var.variation_number:
+            vn_low = var.variation_number.lower()
+            for doc in db.execute(select(ProjectDocument).where(ProjectDocument.project_id == project.id)).scalars():
+                sflags = (doc.meta or {}).get("security_flags") or []
+                if sflags and (vn_low in doc.filename.lower()):
+                    latest = sflags[-1]
+                    security_warnings.append({
+                        "filename": doc.filename,
+                        "severity": latest.get("severity", "high"),
+                        "explanation": latest.get("explanation", "Potential embedded prompt injection detected in backup document."),
+                    })
     is_override = bool(
         step
         and user.is_platform_admin
@@ -53,6 +67,7 @@ def _request_out(db: Session, request: ApprovalRequest, project: Project, user: 
         "current_step_role": step.role_required if step else None,
         "is_override": is_override,
         "audit_flags": audit_flags,
+        "security_warnings": security_warnings,
         "requester_user_id": str(request.requester_user_id) if request.requester_user_id else None,
         "requester_agent_id": str(request.requester_agent_id) if request.requester_agent_id else None,
         "source_record_type": request.source_record_type,
@@ -197,13 +212,22 @@ def decide(request_id: uuid.UUID, payload: dict, ctx: dict = require(Cap.PROJECT
     except ValueError as exc:
         raise ValidationAppError("Invalid decision outcome") from exc
     seen_version = payload.get("record_version")
+    override_reason = str(payload.get("override_reason") or "").strip()
+    comment = str(payload.get("comment", ""))[:2000]
+    if outcome == DecisionOutcome.APPROVE:
+        out_preview = _request_out(db, request, project, user)
+        needs_override = bool(out_preview["audit_flags"] or out_preview["security_warnings"] or out_preview["is_override"])
+        if needs_override and payload.get("require_guard", False) and len(override_reason or comment) < 10:
+            raise ValidationAppError("An explicit override reason (at least 10 characters) is required to approve a flagged or admin-override request.")
+        if override_reason and not comment:
+            comment = f"Override: {override_reason}"
     updated = approvals_service.decide(
         db,
         project=project,
         request=request,
         reviewer=user,
         outcome=outcome,
-        comment=str(payload.get("comment", ""))[:2000],
+        comment=comment,
         seen_version=int(seen_version) if seen_version is not None else None,
     )
     db.commit()

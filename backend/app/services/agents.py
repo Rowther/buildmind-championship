@@ -856,7 +856,11 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         ).scalars():
             recipients.add(pm.user_id)
 
-    alert_title = f"Security Alert ({severity.upper()}): {doc.filename if doc else 'Project document'}"
+    alert_title = (
+        f"Security Alert ({severity.upper()}): {doc.filename}"
+        if doc is not None
+        else f"Security Alert ({severity.upper()}): Adversarial prompt blocked"
+    )
     for uid in recipients:
         db.add(
             Notification(
@@ -883,7 +887,7 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         db,
         project_id=task.project_id,
         event_type="agent.security_alert",
-        summary=f"AI flagged {doc.filename if doc else 'document'} ({severity}): {explanation[:120]}",
+        summary=f"AI flagged {doc.filename if doc else 'adversarial prompt'} ({severity}): {explanation[:140]}",
         actor_user_id=task.created_by_user_id,
         actor_agent_id=task.agent_id,
         task_id=task.id,
@@ -891,8 +895,8 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         record_id=str(doc.id) if doc else str(task.id),
         metadata={"severity": severity},
     )
-    _record_tool(execution, "raise_security_alert", {"document_id": doc_id_raw, "severity": severity}, f"Flagged ({severity}): {doc.filename if doc else 'document'}")
-    return {"alert_raised": True, "severity": severity, "filename": doc.filename if doc else None}
+    _record_tool(execution, "raise_security_alert", {"document_id": doc_id_raw, "severity": severity}, f"Flagged ({severity}): {doc.filename if doc else 'adversarial prompt'}")
+    return {"alert_raised": True, "severity": severity, "filename": doc.filename if doc else None, "source": "document" if doc else "chat"}
 
 
 def _tool_spawn_temp_agent(

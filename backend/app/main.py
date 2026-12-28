@@ -116,7 +116,18 @@ def _self_heal_demo_workspace(db) -> None:
                 except Exception:
                     pass
 
-        # 3. Clean stale [Errno 2] failure summaries from recent activity stream
+        # 3. Clear stale FAILED processing jobs on documents that are now PROCESSED with chunks > 0
+        for doc in docs:
+            chunk_count = db.execute(select(func.count(BrainChunk.id)).where(BrainChunk.document_id == doc.id)).scalar_one()
+            if doc.status == DocumentStatus.PROCESSED and chunk_count > 0:
+                db.execute(
+                    ProcessingJob.__table__.delete().where(
+                        ProcessingJob.document_id == doc.id,
+                        ProcessingJob.status.in_([ProcessingJobStatus.FAILED, ProcessingJobStatus.QUEUED, ProcessingJobStatus.RETRYING]),
+                    )
+                )
+
+        # 4. Clean stale [Errno 2] failure summaries from recent activity stream
         bad_events = db.execute(
             select(ProjectEvent).where(
                 ProjectEvent.project_id == mht.id,

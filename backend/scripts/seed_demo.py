@@ -172,7 +172,7 @@ def main(base: str = BASE) -> int:
                 "location": "Dubai Marina, Dubai, UAE",
                 "contract_type": "lump_sum",
                 "status": "active",
-                "retention_percent": "10",
+                "retention_percent": "5",
             },
         )
         print(f"Created project {PROJECT_NAME} ({PROJECT_CODE})")

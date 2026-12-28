@@ -289,7 +289,7 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
   const { data: boq } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
-  const [retention, setRetention] = useState("10");
+  const [retention, setRetention] = useState("5");
   const [vat, setVat] = useState("5");
   const [preview, setPreview] = useState<any>(null);
   const [printCert, setPrintCert] = useState<{ cert: any; lines: any[] } | null>(null);

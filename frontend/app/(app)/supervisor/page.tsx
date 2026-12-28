@@ -41,8 +41,13 @@ export default function SupervisorPage() {
       />
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      {loading && !dash && <Spinner />}
-
+      {loading && !dash ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="card h-44 animate-pulse bg-ivory/70 p-5" />
+          ))}
+        </div>
+      ) : (
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Approvals waiting on you" subtitle={`${approvals.length} request(s)`}>
           {approvals.length === 0 ? (
@@ -146,7 +151,9 @@ export default function SupervisorPage() {
           )}
         </Card>
       </div>
+      )}
 
+      {!loading && dash && (
       <div className="mt-6">
         <Card title="Delivery snapshot">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -161,6 +168,7 @@ export default function SupervisorPage() {
           </div>
         </Card>
       </div>
+      )}
     </>
   );
 }

@@ -249,7 +249,10 @@ export default function AgentsPage() {
             {personal.map((a) => (
               <button
                 key={a.id}
-                onClick={() => setSelected(a)}
+                onClick={() => {
+                  setSelected(a);
+                  setTab("chat");
+                }}
                 className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
                   selected?.id === a.id ? "border-arctic-deep bg-arctic/20" : "border-line hover:bg-ivory"
                 }`}
@@ -279,7 +282,10 @@ export default function AgentsPage() {
               {specialists.map((a) => (
                 <button
                   key={a.id}
-                  onClick={() => setSelected(a)}
+                  onClick={() => {
+                  setSelected(a);
+                  setTab("chat");
+                }}
                   className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
                     selected?.id === a.id ? "border-olive bg-olive/10" : "border-line hover:bg-ivory"
                   }`}
@@ -635,16 +641,6 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
 
   useEffect(() => stopPolling, [stopPolling]);
 
-  const loadConversations = useCallback(async () => {
-    if (!project) return;
-    try {
-      const res = await api<any>(`/agents/${agent.id}/conversations`, { projectId: project.id });
-      setConversations(res.conversations || []);
-    } catch {
-      setConversations([]);
-    }
-  }, [agent.id, project]);
-
   const loadMessages = useCallback(
     async (cid: string) => {
       if (!project) return;
@@ -654,10 +650,25 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     [project],
   );
 
+  const loadConversations = useCallback(async (autoLoadLatest = false) => {
+    if (!project) return;
+    try {
+      const res = await api<any>(`/agents/${agent.id}/conversations`, { projectId: project.id });
+      const list = res.conversations || [];
+      setConversations(list);
+      if (autoLoadLatest && list.length > 0) {
+        setConversationId(list[0].id);
+        await loadMessages(list[0].id);
+      }
+    } catch {
+      setConversations([]);
+    }
+  }, [agent.id, project, loadMessages]);
+
   useEffect(() => {
     setConversationId(null);
     setMessages([]);
-    void loadConversations();
+    void loadConversations(true);
   }, [agent.id, loadConversations]);
 
   useEffect(() => {

@@ -39,6 +39,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [ready, user, router]);
 
   useEffect(() => {
+    setNavOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
     if (!user || !project) {
       setLiveStatus({ active_count: 0, active_agents: [] });
       return;
@@ -87,13 +91,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
+      {navOpen && (
+        <div
+          className="fixed inset-0 z-20 bg-ink/35 backdrop-blur-[1px] lg:hidden"
+          onClick={() => setNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <aside
         className={`fixed z-30 flex h-full w-64 flex-col border-r border-line bg-white transition-transform lg:static lg:translate-x-0 ${
           navOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
-          <Link href="/dashboard" className="text-base font-semibold tracking-tight">
+          <Link
+            href="/dashboard"
+            className="text-base font-semibold tracking-tight"
+            onClick={() => setNavOpen(false)}
+          >
             BuildMind
           </Link>
           <div className="lg:hidden">

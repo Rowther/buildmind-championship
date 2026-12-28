@@ -169,6 +169,12 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
   }, [request.id, project]);
 
   const r = detail || request;
+  const needsGuard = Boolean(
+    (Array.isArray(r.audit_flags) && r.audit_flags.length > 0) ||
+    (Array.isArray(r.security_warnings) && r.security_warnings.length > 0) ||
+    r.is_override
+  );
+  const approveBlocked = needsGuard && comment.trim().length < 10;
 
   async function decide(outcome: string) {
     setBusy(true);
@@ -177,7 +183,13 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
     try {
       await api(`/approvals/${request.id}/decision`, {
         projectId: project!.id,
-        body: { outcome, comment, record_version: r.record_version },
+        body: {
+          outcome,
+          comment,
+          record_version: r.record_version,
+          override_reason: outcome === "approve" && needsGuard ? comment.trim() : undefined,
+          require_guard: needsGuard,
+        },
       });
       setNotice(`Decision recorded: ${outcome.replace(/_/g, " ")}.`);
       setComment("");
@@ -236,6 +248,24 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
             <p className="text-sm">{when(r.submitted_at || r.created_at)}</p>
           </div>
         </div>
+
+        {Array.isArray(r.security_warnings) && r.security_warnings.length > 0 && (
+          <div className="mt-4 rounded-lg border border-[#b84b4b] bg-[#fdf0f0] px-3.5 py-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#8f2f2f]">
+              Security warning — embedded prompt injection detected ({r.security_warnings.length})
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {r.security_warnings.map((w: any, i: number) => (
+                <li key={i} className="text-xs text-[#6f2020]">
+                  <span className="font-semibold">{w.filename}</span> ({String(w.severity || "high").toUpperCase()}): {w.explanation}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1.5 text-[11px] font-medium text-[#8f2f2f]">
+              Approve is blocked unless an authorized reviewer enters an explicit override reason (min. 10 characters).
+            </p>
+          </div>
+        )}
 
         {Array.isArray(r.audit_flags) && r.audit_flags.length > 0 && (
           <div className="mt-4 rounded-lg border border-[#d69a74] bg-[#fdf3ec] px-3.5 py-2.5">
@@ -328,16 +358,32 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
       )}
 
       {r.can_review && ["submitted", "under_review", "changes_requested"].includes(r.status) && (
-        <Card title="Your decision" subtitle="A requester can never decide their own request">
+        <Card
+          title="Your decision"
+          subtitle={
+            needsGuard
+              ? "Flagged or admin-override item — an explicit rationale (min. 10 characters) is required to approve"
+              : "A requester can never decide their own request"
+          }
+        >
           <textarea
             className="input min-h-24"
-            placeholder="Comment / rationale (optional, recorded immutably)"
+            placeholder={
+              needsGuard
+                ? "Required override rationale (min. 10 chars) — recorded immutably in the audit log"
+                : "Comment / rationale (optional, recorded immutably)"
+            }
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
+          {approveBlocked && (
+            <p className="mt-1.5 text-[11px] font-medium text-[#8a4426]">
+              Enter at least 10 characters above to unlock Approve, or choose Request changes / Reject.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button className="btn btn-olive" disabled={busy} onClick={() => decide("approve")}>
-              Approve
+            <button className="btn btn-olive" disabled={busy || approveBlocked} onClick={() => decide("approve")}>
+              {needsGuard ? "Override & Approve" : "Approve"}
             </button>
             <button className="btn btn-ghost" disabled={busy} onClick={() => decide("request_changes")}>
               Request changes

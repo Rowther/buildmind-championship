@@ -102,6 +102,7 @@ export default function LoginPage() {
                 type="password"
                 required
                 className="input"
+                autoComplete="off"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -118,6 +119,35 @@ export default function LoginPage() {
           <button type="submit" className="btn btn-primary mt-5 w-full" disabled={busy}>
             {busy ? "Signing in…" : "Sign in"}
           </button>
+
+          <div className="mt-5 rounded-xl border border-line bg-ivory/70 p-3.5 text-xs">
+            <p className="font-semibold text-ink">Championship Demo Accounts</p>
+            <div className="mt-2 space-y-1.5">
+              <button
+                type="button"
+                className="flex w-full items-center justify-between rounded-lg border border-line bg-white px-2.5 py-1.5 text-left hover:bg-arctic/15"
+                onClick={() => {
+                  setEmail("demo@buildmind.dev");
+                  setPassword("BuildMind123!");
+                }}
+              >
+                <span className="font-medium text-ink">Owner / Admin</span>
+                <span className="font-mono text-[11px] text-muted">demo@buildmind.dev</span>
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between rounded-lg border border-line bg-white px-2.5 py-1.5 text-left hover:bg-arctic/15"
+                onClick={() => {
+                  setEmail("qs@buildmind.dev");
+                  setPassword("BuildMind123!");
+                }}
+              >
+                <span className="font-medium text-ink">Quantity Surveyor</span>
+                <span className="font-mono text-[11px] text-muted">qs@buildmind.dev</span>
+              </button>
+            </div>
+            <p className="mt-2 text-[10px] text-muted">Click a role to autofill demo credentials.</p>
+          </div>
 
           <p className="mt-4 text-center text-xs text-muted">
             <Link href="/forgot-password" className="underline">
