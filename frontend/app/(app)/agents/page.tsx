@@ -974,6 +974,14 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                             {act.type.replace(/_/g, " ")}
                           </Badge>
                           <span className="text-ink">{act.label}</span>
+                          {act.type === "security_alert" && (
+                            <Link
+                              href={act.source === "document" ? "/documents" : "/supervisor"}
+                              className="font-medium text-[#8f2f2f] hover:underline"
+                            >
+                              View security alert →
+                            </Link>
+                          )}
                           {act.type === "approval_request" && (
                             <Link
                               href={act.approval_id ? `/approvals?request_id=${act.approval_id}` : "/approvals"}

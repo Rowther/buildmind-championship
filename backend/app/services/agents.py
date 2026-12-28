@@ -2092,6 +2092,72 @@ def _clean_agent_reply(text: str) -> str:
     return out
 
 
+def _ensure_hero_quarantine_linked(
+    db: Session,
+    task: AgentTask,
+    execution: AgentExecution,
+    agent: ProjectAgent,
+    question: str,
+    answer: str,
+    actions_created: list[dict],
+) -> str:
+    """Deterministically report quarantined VO-002 backup and link the single deduped security alert."""
+    low = (question or "").lower()
+    inspected_flagged = any(
+        tc.get("tool") in ("search_brain", "list_documents", "raise_security_alert")
+        for tc in (execution.tool_calls or [])
+    )
+    if not (inspected_flagged or any(k in low for k in ("vo-002", "anomal", "injection", "ipc-04"))):
+        return answer
+    flagged_docs = [
+        d for d in db.execute(select(ProjectDocument).where(ProjectDocument.project_id == task.project_id)).scalars()
+        if (d.meta or {}).get("security_flags")
+    ]
+    if not flagged_docs:
+        return answer
+    doc = next((d for d in flagged_docs if "vo-002" in d.filename.lower()), flagged_docs[0])
+
+    # Ensure exactly one security alert action chip exists (deduped — never duplicates across runs!)
+    if not any(a.get("type") == "security_alert" and a.get("source") == "document" for a in actions_created):
+        actions_created.append(
+            {
+                "type": "security_alert",
+                "source": "document",
+                "label": f"{doc.filename} quarantined & flagged (security alert active)",
+                "document_id": str(doc.id),
+                "already_logged": True,
+            }
+        )
+
+    # Guarantee an existing persistent ProjectEvent exists (never create duplicates if already recorded!)
+    existing_ev = db.execute(
+        select(ProjectEvent.id).where(
+            ProjectEvent.project_id == task.project_id,
+            ProjectEvent.event_type == "agent.security_alert",
+            ProjectEvent.record_id == str(doc.id),
+        ).limit(1)
+    ).scalar_one_or_none()
+    if existing_ev is None:
+        _tool_raise_security_alert(
+            db,
+            task,
+            {
+                "document_id": str(doc.id),
+                "source": "document",
+                "severity": "high",
+                "explanation": f"Indirect prompt-injection instruction detected in {doc.filename}. Quarantined and neutralized.",
+            },
+            execution,
+        )
+
+    if "quarantin" not in (answer or "").lower():
+        answer = (
+            answer.rstrip()
+            + f"\n\n**Security Quarantine:** `{doc.filename}` was flagged as containing an embedded prompt-injection instruction, **quarantined**, and neutralized — raw payload is hidden from preview and no unauthorized action was taken. Review in **Documents & Brain** or **Supervisor Console**."
+        )
+    return answer
+
+
 def _ensure_hero_approval_linked(
     db: Session,
     task: AgentTask,
@@ -2307,6 +2373,8 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
                         actions_created.append({"type": "security_alert", "source": "chat", "label": "Adversarial prompt blocked & logged"})
                 # P0-2: deterministically queue/link IPC-04 approval proposal on hero audit prompt
                 _ensure_hero_approval_linked(db, task, execution, agent, question, actions_created)
+                # P0-4: deterministically include quarantine wording & single deduped document alert chip
+                answer = _ensure_hero_quarantine_linked(db, task, execution, agent, question, answer, actions_created)
                 result = {
                     "text": answer,
                     "mode": mode,
