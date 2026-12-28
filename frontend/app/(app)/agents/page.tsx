@@ -662,6 +662,12 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
   const bottom = useRef<HTMLDivElement>(null);
   const pollRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const onTaskRef = useRef(onTask);
+  const initAgentRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onTaskRef.current = onTask;
+  }, [onTask]);
 
   const stopPolling = useCallback(() => {
     if (pollRef.current !== null) {
@@ -704,7 +710,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
         if (["succeeded", "failed", "cancelled"].includes(status)) {
           stopPolling();
           await loadMessages(cid);
-          onTask();
+          onTaskRef.current();
           setWorkingLabel(null);
           setBusy(false);
           if (status === "failed") {
@@ -719,7 +725,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     pollRef.current = window.setInterval(() => {
       void pollOnce();
     }, 2500);
-  }, [project, stopPolling, loadMessages, onTask]);
+  }, [project, stopPolling, loadMessages]);
 
   const loadConversations = useCallback(async (autoLoadLatest = false) => {
     if (!project) return;
@@ -754,15 +760,20 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     }
   }, [agent.id, project, loadMessages, pollActiveTask]);
 
+  // P0-3: Auto-load latest thread ONLY ONCE when switching agents — never wipe/resurrect on re-render or New Chat!
   useEffect(() => {
+    if (initAgentRef.current === agent.id) return;
+    initAgentRef.current = agent.id;
+    stopPolling();
     setConversationId(null);
     setMessages([]);
+    setConvsLoaded(false);
     void loadConversations(true);
-  }, [agent.id, loadConversations]);
+  }, [agent.id, loadConversations, stopPolling]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, busy, workingLabel]);
 
   async function selectConversation(cid: string) {
     setConversationId(cid);
@@ -811,8 +822,8 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
       setConversationId(cid);
 
       if (!taskId || !res.queued) {
-        await Promise.all([loadMessages(cid), loadConversations()]);
-        onTask();
+        await Promise.all([loadMessages(cid), loadConversations(false)]);
+        onTaskRef.current();
         stopPolling();
         setWorkingLabel(null);
         setBusy(false);
@@ -831,8 +842,8 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
           }
           if (["succeeded", "failed", "cancelled"].includes(status)) {
             stopPolling();
-            await Promise.all([loadMessages(cid), loadConversations()]);
-            onTask();
+            await Promise.all([loadMessages(cid), loadConversations(false)]);
+            onTaskRef.current();
             setWorkingLabel(null);
             setBusy(false);
             if (status === "failed") {
