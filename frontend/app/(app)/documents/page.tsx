@@ -369,26 +369,48 @@ function DocumentViewer({
   }, [documentId, projectId]);
 
   const doc = detail?.document;
-  const pages: any[] = pagesData?.pages || [];
-  const tables: any[] = pagesData?.tables || [];
-  const entities: any[] = detail?.entities || [];
+  const isQuarantined = Boolean(
+    pagesData?.quarantined ||
+    (Array.isArray(doc?.meta?.security_flags) && doc.meta.security_flags.length > 0)
+  );
+  const pages: any[] = isQuarantined ? [] : pagesData?.pages || [];
+  const tables: any[] = isQuarantined ? [] : pagesData?.tables || [];
+  const entities: any[] = isQuarantined ? [] : detail?.entities || [];
   const versions: any[] = detail?.versions || [];
 
   return (
     <Card
       title={doc ? doc.filename : "Document viewer"}
-      subtitle={doc ? `${doc.category} · v${doc.current_version} · ${doc.page_count} page(s) · ${doc.status}` : undefined}
+      subtitle={doc ? `${doc.category} · v${doc.current_version} · ${doc.page_count} page(s) · ${isQuarantined ? "Quarantined" : doc.status}` : undefined}
       actions={
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn btn-ghost !px-3 !py-1 text-xs" onClick={onDownload}>Download</button>
-          <button type="button" className="btn btn-ghost !px-3 !py-1 text-xs" onClick={onReprocess}>Reprocess</button>
+          {!isQuarantined && (
+            <button type="button" className="btn btn-ghost !px-3 !py-1 text-xs" onClick={onDownload}>Download</button>
+          )}
           <button type="button" className="btn btn-ghost !px-3 !py-1 text-xs" onClick={onClose}>Close</button>
         </div>
       }
     >
       {error && <ErrorNote>{error}</ErrorNote>}
       {loading && <Spinner />}
-      {!loading && doc && (
+      {!loading && doc && isQuarantined && (
+        <div className="rounded-xl border border-[#b84b4b] bg-[#fdf0f0] p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="danger">Quarantined</Badge>
+            <span className="text-sm font-semibold text-[#8f2f2f]">{doc.filename}</span>
+          </div>
+          <p className="mt-2 text-sm text-[#6f2020]">
+            {pagesData?.quarantine_reason || "This document contains an embedded prompt-injection instruction and has been quarantined. Raw extracted text is hidden from preview and withheld server-side to protect reviewers and AI agents."}
+          </p>
+          <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-[#b84b4b]/25 pt-3 text-xs text-[#6f2020] sm:grid-cols-4">
+            <div><dt className="font-semibold">Status</dt><dd>Quarantined</dd></div>
+            <div><dt className="font-semibold">Version</dt><dd>v{doc.current_version}</dd></div>
+            <div><dt className="font-semibold">Size</dt><dd>{formatBytes(doc.size_bytes)}</dd></div>
+            <div><dt className="font-semibold">Uploaded</dt><dd>{when(doc.created_at)}</dd></div>
+          </dl>
+        </div>
+      )}
+      {!loading && doc && !isQuarantined && (
         <>
           {doc.capability_notes && (
             <p className="mb-4 rounded-lg border border-line bg-ivory px-3 py-2 text-xs text-muted">

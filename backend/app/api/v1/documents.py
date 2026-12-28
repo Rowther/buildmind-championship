@@ -230,7 +230,7 @@ def search_documents(q: str, ctx: dict = require(Cap.BRAIN_SEARCH), limit: int =
                 "identifier_score": h.identifier_score,
                 "reasons": h.reasons,
                 "security_flagged": uuid.UUID(h.document_id) in flagged_ids if h.document_id else False,
-                "excerpt": h.content[:800],
+                "excerpt": "" if (h.document_id and uuid.UUID(h.document_id) in flagged_ids) else h.content[:800],
             }
             for h in hits
         ],
@@ -343,11 +343,20 @@ def get_pages(document_id: uuid.UUID, ctx: dict = require(Cap.DOCUMENTS_VIEW)) -
     doc = db.get(ProjectDocument, document_id)
     if doc is None or doc.project_id != project.id:
         raise NotFoundError("Document not found")
+    security_flags = (doc.meta or {}).get("security_flags") or []
+    if security_flags:
+        return {
+            "quarantined": True,
+            "quarantine_reason": "This document contains an embedded prompt-injection instruction and has been quarantined. Raw content is withheld server-side to protect users and AI agents.",
+            "pages": [],
+            "tables": [],
+        }
     pages = db.execute(
         select(DocumentPage).where(DocumentPage.document_id == doc.id).order_by(DocumentPage.page_number)
     ).scalars()
     tables = db.execute(select(DocumentTable).where(DocumentTable.document_id == doc.id)).scalars()
     return {
+        "quarantined": False,
         "pages": [{"page_number": p.page_number, "text": p.text} for p in pages],
         "tables": [
             {"page_number": t.page_number, "table_index": t.table_index, "headers": t.headers, "rows": t.rows[:200]}
@@ -388,6 +397,8 @@ def download(token: str, db: Session = Depends(get_db)) -> Response:
     document = db.get(ProjectDocument, parsed["document_id"])
     if document is None or version.document_id != document.id:
         raise NotFoundError("Document not found")
+    if (document.meta or {}).get("security_flags"):
+        raise ForbiddenError("This document is quarantined due to an embedded prompt-injection instruction. Download is disabled for safety.")
     try:
         data = read_version_bytes(version)
     except FileNotFoundError as exc:
