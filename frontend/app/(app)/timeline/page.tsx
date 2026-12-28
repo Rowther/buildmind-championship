@@ -11,8 +11,13 @@ import type { TimelineEvent } from "@/components/three/TimelineTreeScene";
 const TimelineTreeScene = dynamic(() => import("@/components/three/TimelineTreeScene"), {
   ssr: false,
   loading: () => (
-    <div className="grid h-full place-items-center">
-      <Spinner label="Building the causal swimlane map…" />
+    <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#f8f6f0] p-8">
+      <div className="grid w-full max-w-2xl grid-cols-4 gap-3">
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-24 animate-pulse rounded-xl bg-[#e6e2d8]" />
+        ))}
+      </div>
+      <Spinner label="Loading interactive 3D project timeline…" />
     </div>
   ),
 });

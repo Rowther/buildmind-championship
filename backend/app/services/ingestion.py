@@ -23,7 +23,7 @@ from app.models.documents import ProcessingStage
 from app.services import events
 from app.services.embeddings import embed_texts
 from app.services.extraction import classify_text, extract_content, extract_entities
-from app.services.storage import get_store
+from app.services.storage import get_store, read_version_bytes
 
 CHUNK_SIZE = 1200
 CHUNK_OVERLAP = 200
@@ -83,7 +83,11 @@ def run_stage(db: Session, job: ProcessingJob) -> None:
         job.error = "Document or version no longer exists"
         return
 
-    data = get_store().get(version.storage_key)
+    try:
+        data = read_version_bytes(version)
+    except FileNotFoundError:
+        job.attempts = job.max_attempts
+        raise ValueError("Source file is unavailable on this server. Please re-upload the document.")
 
     if job.stage == ProcessingStage.VALIDATE:
         if len(data) != version.size_bytes:
@@ -245,6 +249,15 @@ def run_stage(db: Session, job: ProcessingJob) -> None:
     db.flush()
 
 
+def _humanize_job_error(error: str) -> str:
+    low = error.lower()
+    if "errno 2" in low or "no such file or directory" in low or "unavailable on this server" in low:
+        return "Source file is unavailable on this server. Please re-upload the document."
+    if "errno" in low or "traceback" in low:
+        return "Document processing encountered an internal file error. Please retry or re-upload."
+    return error[:400]
+
+
 def mark_job_result(db: Session, job: ProcessingJob, error: str | None) -> None:
     if error is None:
         job.status = job.status.SUCCEEDED
@@ -253,7 +266,8 @@ def mark_job_result(db: Session, job: ProcessingJob, error: str | None) -> None:
         job.locked_by = None
         job.locked_at = None
     else:
-        job.error = error[:2000]
+        clean_error = _humanize_job_error(error)
+        job.error = clean_error[:2000]
         job.locked_by = None
         job.locked_at = None
         if job.attempts >= job.max_attempts:
@@ -266,11 +280,11 @@ def mark_job_result(db: Session, job: ProcessingJob, error: str | None) -> None:
                     db,
                     project_id=document.project_id,
                     event_type=ProjectEventKind.DOCUMENT_PROCESSING_FAILED.value,
-                    summary=f"Processing failed at stage '{job.stage.value}' for {document.filename}: {job.error}",
+                    summary=f"Processing failed for {document.filename}: {clean_error}",
                     document_id=document.id,
                     record_type="document",
                     record_id=str(document.id),
-                    metadata={"stage": job.stage.value, "error": job.error},
+                    metadata={"stage": job.stage.value, "error": clean_error},
                 )
         else:
             job.status = job.status.RETRYING

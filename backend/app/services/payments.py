@@ -243,9 +243,11 @@ def compute_certificate(
         "net_payable": str(net),
         "flags": all_flags,
         "formula": (
-            f"gross={gross}; retention={retention} ({retention_percent}%); "
-            f"advance_recovery={q2(to_decimal(advance_recovery))}; other_deductions={q2(to_decimal(other_deductions))}; "
-            f"subtotal={subtotal}; vat={vat} ({vat_percent}%); net={net}"
+            f"Gross AED {gross:,.2f} · Retention ({to_decimal(retention_percent):,.1f}%) AED {retention:,.2f} · "
+            f"Advance recovery AED {q2(to_decimal(advance_recovery)):,.2f} · "
+            f"Other deductions AED {q2(to_decimal(other_deductions)):,.2f} · "
+            f"Subtotal AED {subtotal:,.2f} · VAT ({to_decimal(vat_percent):,.1f}%) AED {vat:,.2f} · "
+            f"Net payable AED {net:,.2f}"
         ),
     }
 

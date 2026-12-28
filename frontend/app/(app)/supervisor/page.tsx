@@ -16,6 +16,9 @@ export default function SupervisorPage() {
 
   const agentsWaiting = taskData?.tasks || [];
   const approvals = pending?.requests || [];
+  const aiPendingApprovals = approvals.filter(
+    (r: any) => r.request_type === "boq_adjustment" || String(r.title || "").toLowerCase().startsWith("ai proposal"),
+  );
   const alerts: any[] = dash?.alerts || [];
 
   return (
@@ -64,17 +67,32 @@ export default function SupervisorPage() {
         </Card>
 
         <Card title="Agent work held for approval" subtitle="AI proposals never self-approve">
-          {agentsWaiting.length === 0 ? (
+          {agentsWaiting.length === 0 && aiPendingApprovals.length === 0 ? (
             <Empty>No agent output is waiting.</Empty>
           ) : (
             <ul className="space-y-2">
+              {aiPendingApprovals.map((r: any) => (
+                <li key={`ap-${r.id}`} className="rounded-lg border border-[#d69a74]/60 bg-[#fdf3ec]/50 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{r.title}</p>
+                    <Badge tone="warn">Waiting approval</Badge>
+                  </div>
+                  {r.description && <p className="mt-1 text-xs text-muted">{r.description}</p>}
+                  <div className="mt-1.5 flex items-center justify-between">
+                    <p className="text-[11px] text-muted">{when(r.submitted_at || r.created_at)}</p>
+                    <Link href="/approvals" className="text-xs font-medium text-arctic-deep hover:underline">
+                      Review →
+                    </Link>
+                  </div>
+                </li>
+              ))}
               {agentsWaiting.map((t: any) => (
                 <li key={t.id} className="rounded-lg border border-line px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium">{t.type.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</p>
                     <StatusBadge value={t.status} />
                   </div>
-                  {t.result_summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{t.result_summary}</p>}
+                  {t.result_summary && <p className="mt-1 text-xs text-muted">{t.result_summary}</p>}
                   <p className="mt-1 text-[11px] text-muted">{when(t.created_at)}</p>
                 </li>
               ))}
@@ -92,11 +110,11 @@ export default function SupervisorPage() {
                   <Badge tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warn" : a.severity === "medium" ? "neutral" : "arctic"}>
                     {a.severity || "info"}
                   </Badge>
-                  <div>
-                    <p className="text-sm">{a.message || a.title}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm leading-snug">{a.message || a.title}</p>
                     {a.link && (
-                      <Link href={a.link} className="text-xs text-arctic-deep underline-offset-2 hover:underline">
-                        Open
+                      <Link href={a.link} className="text-xs font-medium text-arctic-deep underline-offset-2 hover:underline">
+                        Open →
                       </Link>
                     )}
                   </div>

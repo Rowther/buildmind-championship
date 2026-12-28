@@ -106,6 +106,7 @@ class DocumentVersion(UUIDPrimaryKeyMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(500), nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     note: Mapped[str | None] = mapped_column(String(500))
     uploaded_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

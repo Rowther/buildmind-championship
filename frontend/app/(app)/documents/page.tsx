@@ -8,7 +8,23 @@ import { useProject } from "@/lib/project";
 import { API_BASE, api } from "@/lib/api";
 import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, Table, when } from "@/components/ui";
 
-const CATEGORIES = ["", "boq", "specification", "drawing", "wir", "mir", "variation", "claim", "payment", "contract", "correspondence", "photo", "other"];
+const CATEGORY_LABELS: Record<string, string> = {
+  "": "Auto-detect",
+  boq: "BOQ",
+  specification: "Specification",
+  drawing: "Drawing",
+  wir: "WIR",
+  mir: "MIR",
+  variation: "Variation",
+  claim: "Claim",
+  payment: "Payment",
+  contract: "Contract",
+  correspondence: "Correspondence",
+  photo: "Photo",
+  other: "Other",
+};
+
+const CATEGORIES = Object.keys(CATEGORY_LABELS);
 
 export default function DocumentsPage() {
   const { project } = useProject();
@@ -125,8 +141,12 @@ export default function DocumentsPage() {
     }
   }
 
-  const engineLabel = stats?.embedding_engine || "—";
-  const modelLabel = stats?.ai_provider_configured ? (stats?.ai_model || "configured") : "extractive";
+  const engineLabel = stats?.embedding_engine
+    ? String(stats.embedding_engine).startsWith("remote:")
+      ? "Semantic + Keyword"
+      : "Keyword + Trigram"
+    : "—";
+  const modelLabel = stats?.ai_provider_configured ? "AI Assistant Active" : "Extractive Mode";
 
   return (
     <>
@@ -162,7 +182,7 @@ export default function DocumentsPage() {
               <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c || "auto-detect"}
+                    {CATEGORY_LABELS[c] || c}
                   </option>
                 ))}
               </select>
@@ -241,7 +261,7 @@ export default function DocumentsPage() {
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2 capitalize text-muted">{d.category}</td>
+                  <td className="px-3 py-2 text-muted">{CATEGORY_LABELS[d.category] || d.category}</td>
                   <td className="px-3 py-2"><StatusBadge value={d.status} /></td>
                   <td className="px-3 py-2">v{d.current_version}</td>
                   <td className="px-3 py-2 tabular-nums">{formatBytes(d.size_bytes)}</td>

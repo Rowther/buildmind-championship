@@ -64,7 +64,7 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title={data?.project?.name || project.name}
-        subtitle={`${data?.project?.code || project.code} · ${data?.project?.status || project.status}${
+        subtitle={`${data?.project?.code || project.code} · ${String(data?.project?.status || project.status).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}${
           data?.project?.client_name ? ` · ${data.project.client_name}` : ""
         }`}
         actions={<Link href="/office" className="btn btn-olive">Open 3D Agents Office</Link>}
@@ -144,12 +144,12 @@ export default function DashboardPage() {
               ) : (
                 <ul className="space-y-2">
                   {alerts.map((a, i) => (
-                    <li key={i} className="flex items-start justify-between gap-3 rounded-lg border border-line px-3 py-2">
-                      <div className="flex items-start gap-2.5">
+                    <li key={i} className="flex items-start justify-between gap-3 rounded-lg border border-line px-3 py-2.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
                         <Badge tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warn" : "arctic"}>
                           {String(a.code || "ALERT").replace(/_/g, " ")}
                         </Badge>
-                        <span className="text-sm">{a.message}</span>
+                        <span className="break-words text-sm leading-snug">{a.message}</span>
                       </div>
                       {a.link && (
                         <Link href={a.link} className="shrink-0 text-xs font-medium text-arctic-deep hover:underline">
@@ -173,7 +173,7 @@ export default function DashboardPage() {
                         <span className="text-sm font-medium">{t.type.replace(/_/g, " ")}</span>
                         <StatusBadge value={t.status} />
                       </div>
-                      {t.summary && <p className="mt-1 truncate text-xs text-muted">{t.summary}</p>}
+                      {t.summary && <p className="mt-1 line-clamp-2 text-xs text-muted">{String(t.summary).replace(/\*{1,3}|^#+\s*|-{3,}/gm, "").trim()}</p>}
                     </li>
                   ))}
                 </ul>

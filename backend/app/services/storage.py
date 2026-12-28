@@ -120,6 +120,22 @@ def build_storage_key(organization_id: uuid.UUID, project_id: uuid.UUID, documen
     return f"orgs/{organization_id}/projects/{project_id}/documents/{document_id}/v{version}/{safe}"
 
 
+def read_version_bytes(version) -> bytes:
+    """Read document payload from object storage, falling back to Postgres content_bytes."""
+    store = get_store()
+    try:
+        return store.get(version.storage_key)
+    except Exception:
+        data = getattr(version, "content_bytes", None)
+        if data:
+            try:
+                store.put(version.storage_key, bytes(data), "application/octet-stream")
+            except Exception:
+                pass
+            return bytes(data)
+        raise FileNotFoundError("Source file is unavailable on this server. Please re-upload the document.")
+
+
 def sign_download_token(*, document_id: uuid.UUID, version_id: uuid.UUID, user_id: uuid.UUID, ttl: int | None = None, purpose: str = "doc") -> str:
     settings = get_settings()
     expires = int(time.time()) + (ttl or settings.download_link_ttl_seconds)

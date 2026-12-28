@@ -467,6 +467,7 @@ def _task_out(task: AgentTask) -> dict:
         "attempts": task.attempts,
         "error": task.error,
         "payload": task.payload,
+        "current_step": (task.result or {}).get("current_step") if isinstance(task.result, dict) else None,
         "result_summary": (task.result or {}).get("text", "")[:500] if isinstance(task.result, dict) else "",
         "created_at": task.created_at.isoformat(),
         "started_at": task.started_at.isoformat() if task.started_at else None,
@@ -565,31 +566,25 @@ def chat(agent_id: uuid.UUID, payload: dict, ctx: dict = require(Cap.AGENTS_PERS
             payload={"message": message},
             user=user,
             conversation_id=conversation.id,
+            priority=0,
         )
         db.commit()
     except ValueError as exc:
         db.rollback()
         raise ConflictError(str(exc)) from exc
 
+    # Asynchronous mode avoids proxy/HTTP timeouts while worker persists the reply server-side
+    if payload.get("async"):
+        db.refresh(task)
+        return {
+            "conversation_id": str(conversation.id),
+            "task": _task_out(task),
+            "queued": True,
+        }
+
     result = agents_service.run_task(db, task.id)
     db.commit()
     db.refresh(task)
-
-    if task.status == TaskStatus.SUCCEEDED:
-        citations = (task.result or {}).get("citations", [])
-        assistant_message = ConversationMessage(
-            conversation_id=conversation.id,
-            project_id=project.id,
-            agent_id=agent.id,
-            role=MessageRole.ASSISTANT,
-            content=(task.result or {}).get("text", ""),
-            citations=citations,
-            structured={k: v for k, v in (task.result or {}).items() if k not in {"text"}},
-            execution_id=None,
-        )
-        db.add(assistant_message)
-        conversation.updated_at = utcnow()
-        db.commit()
     return {
         "conversation_id": str(conversation.id),
         "task": _task_out(task),

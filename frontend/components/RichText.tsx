@@ -14,6 +14,8 @@ function cleanLine(text: string): string {
 export function stripMarkdown(text: string): string {
   return cleanLine(text || "")
     .replace(/^#{1,4}\s+/gm, "")
+    .replace(/^[-*_]{3,}\s*$/gm, " ")
+    .replace(/^\s*[-*•]\s+/gm, "")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\*([^*\n]+)\*/g, "$1")

@@ -11,8 +11,9 @@ import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, when } from "@/com
 const AgentsOfficeScene = dynamic(() => import("@/components/three/AgentsOfficeScene"), {
   ssr: false,
   loading: () => (
-    <div className="grid h-full place-items-center">
-      <Spinner label="Preparing the office floor…" />
+    <div className="flex h-full flex-col items-center justify-center gap-4 bg-[#e8eef0] p-8">
+      <div className="h-56 w-full max-w-2xl animate-pulse rounded-2xl bg-[#d6e0e4]" />
+      <Spinner label="Loading interactive 3D AI office floor…" />
     </div>
   ),
 });

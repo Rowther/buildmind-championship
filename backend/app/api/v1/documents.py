@@ -32,7 +32,7 @@ from app.models import (
 from app.models.documents import ProcessingJobStatus
 from app.services import ingestion, retrieval
 from app.services import events as events_service
-from app.services.storage import build_storage_key, get_store, sign_download_token, verify_download_token
+from app.services.storage import build_storage_key, get_store, read_version_bytes, sign_download_token, verify_download_token
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -161,6 +161,7 @@ def upload_document(ctx: dict = require(Cap.DOCUMENTS_UPLOAD), file: UploadFile 
         storage_key="",
         sha256=digest,
         size_bytes=len(data),
+        content_bytes=data if len(data) <= 25 * 1024 * 1024 else None,
         uploaded_by=user.id,
         note="Initial upload",
     )
@@ -381,7 +382,10 @@ def download(token: str, db: Session = Depends(get_db)) -> Response:
     document = db.get(ProjectDocument, parsed["document_id"])
     if document is None or version.document_id != document.id:
         raise NotFoundError("Document not found")
-    data = get_store().get(version.storage_key)
+    try:
+        data = read_version_bytes(version)
+    except FileNotFoundError as exc:
+        raise NotFoundError(str(exc)) from exc
     return Response(
         content=data,
         media_type=document.mime_type,
@@ -402,7 +406,7 @@ def reprocess(document_id: uuid.UUID, ctx: dict = require(Cap.DOCUMENTS_UPLOAD))
     db.execute(
         ProcessingJob.__table__.delete().where(
             ProcessingJob.document_id == doc.id,
-            ProcessingJob.status.in_([ProcessingJobStatus.QUEUED, ProcessingJobStatus.RETRYING]),
+            ProcessingJob.status.in_([ProcessingJobStatus.QUEUED, ProcessingJobStatus.RETRYING, ProcessingJobStatus.FAILED]),
         )
     )
     ingestion.enqueue_document_jobs(db, doc, version)

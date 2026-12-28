@@ -213,6 +213,20 @@ def login(payload: LoginIn, request: Request, response: Response, db: Session = 
         raise UnauthorizedError("Invalid email or password")
     if not user.is_active:
         raise UnauthorizedError("Account is deactivated")
+    org_id = db.execute(
+        select(UserOrganization.organization_id).where(UserOrganization.user_id == user.id).limit(1)
+    ).scalar_one_or_none()
+    if org_id is not None:
+        events.audit(
+            db,
+            organization_id=org_id,
+            action="auth.login",
+            resource_type="user",
+            resource_id=str(user.id),
+            actor_user_id=user.id,
+            after={"email": user.email},
+            ip_address=get_client_ip(request),
+        )
     return _issue_tokens(db, user, request, response)
 
 

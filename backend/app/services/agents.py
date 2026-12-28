@@ -302,9 +302,11 @@ def create_task(
     conversation_id: uuid.UUID | None = None,
     depth: int = 0,
     parent_task_id: uuid.UUID | None = None,
-    priority: int = 5,
+    priority: int | None = None,
 ) -> AgentTask:
     settings = get_settings()
+    if priority is None:
+        priority = 0 if task_type == TaskType.CHAT else 5
     if agent.status != AgentStatus.ACTIVE:
         raise ValueError("Agent is not active")
     if _running_count(db, agent.id) >= agent.concurrency_limit:
@@ -828,20 +830,54 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         doc.meta = meta
         db.flush()
 
-    recipient_id = task.created_by_user_id
-    if recipient_id is None:
-        proj = db.get(Project, task.project_id)
-        recipient_id = proj.created_by if proj else None
-    if recipient_id is not None:
+    # Notify acting user + all org owners/admins + project PMs/supervisors
+    recipients: set[uuid.UUID] = set()
+    if task.created_by_user_id is not None:
+        recipients.add(task.created_by_user_id)
+    proj = db.get(Project, task.project_id)
+    if proj is not None:
+        if proj.created_by is not None:
+            recipients.add(proj.created_by)
+        from app.models import OrgMemberRole, UserOrganization
+        from app.core.permissions import RoleKey
+
+        for uo in db.execute(
+            select(UserOrganization).where(
+                UserOrganization.organization_id == proj.organization_id,
+                UserOrganization.role.in_([OrgMemberRole.OWNER, OrgMemberRole.ADMIN]),
+            )
+        ).scalars():
+            recipients.add(uo.user_id)
+        for pm in db.execute(
+            select(ProjectMember).where(
+                ProjectMember.project_id == proj.id,
+                ProjectMember.role.in_([RoleKey.PROJECT_MANAGER, RoleKey.SUPERVISOR, RoleKey.SENIOR_QS]),
+            )
+        ).scalars():
+            recipients.add(pm.user_id)
+
+    alert_title = f"Security Alert ({severity.upper()}): {doc.filename if doc else 'Project document'}"
+    for uid in recipients:
         db.add(
             Notification(
-                user_id=recipient_id,
+                user_id=uid,
                 project_id=task.project_id,
                 type="security_alert",
-                title=f"AI Security Alert ({severity.upper()}): {doc.filename if doc else 'Project document'}",
+                title=alert_title,
                 body=explanation,
                 link="/documents",
             )
+        )
+    if proj is not None:
+        events.audit(
+            db,
+            organization_id=proj.organization_id,
+            action="security.alert_raised",
+            resource_type="project_document" if doc else "agent_task",
+            resource_id=str(doc.id) if doc else str(task.id),
+            project_id=proj.id,
+            actor_user_id=task.created_by_user_id,
+            after={"agent_id": str(task.agent_id), "severity": severity, "filename": doc.filename if doc else None, "explanation": explanation[:300]},
         )
     events.record_event(
         db,
@@ -1932,6 +1968,70 @@ def _generate_answer(agent: ProjectAgent | None, task: AgentTask, question: str,
     return "", "extractive", {}
 
 
+def _persist_chat_reply(db: Session, task: AgentTask, agent: ProjectAgent, result: dict) -> None:
+    """Persist assistant reply, notification, and audit log idempotently inside run_task."""
+    proj = db.get(Project, task.project_id)
+    if task.conversation_id is not None:
+        existing_msgs = db.execute(
+            select(ConversationMessage).where(
+                ConversationMessage.conversation_id == task.conversation_id,
+                ConversationMessage.role == MessageRole.ASSISTANT,
+            )
+        ).scalars()
+        already_saved = any(
+            isinstance(m.structured, dict) and m.structured.get("task_id") == str(task.id)
+            for m in existing_msgs
+        )
+        if not already_saved:
+            structured = {k: v for k, v in result.items() if k != "text"}
+            structured["task_id"] = str(task.id)
+            db.add(
+                ConversationMessage(
+                    conversation_id=task.conversation_id,
+                    project_id=task.project_id,
+                    agent_id=agent.id,
+                    role=MessageRole.ASSISTANT,
+                    content=str(result.get("text", "")),
+                    citations=result.get("citations") or [],
+                    structured=structured,
+                    execution_id=None,
+                )
+            )
+            conv = db.get(Conversation, task.conversation_id)
+            if conv is not None:
+                conv.updated_at = utcnow()
+    if task.created_by_user_id is not None:
+        tool_count = len(result.get("tool_calls") or [])
+        action_count = len(result.get("actions_created") or [])
+        events.notify(
+            db,
+            user_id=task.created_by_user_id,
+            title=f"{agent.name} finished your request",
+            body=f"Completed with {tool_count} tool call(s) and {action_count} action(s).",
+            type="agent",
+            project_id=task.project_id,
+            link="/agents",
+        )
+    if proj is not None:
+        events.audit(
+            db,
+            organization_id=proj.organization_id,
+            action="agent.task_completed",
+            resource_type="agent_task",
+            resource_id=str(task.id),
+            project_id=proj.id,
+            actor_user_id=task.created_by_user_id,
+            after={
+                "agent_id": str(agent.id),
+                "agent": agent.name,
+                "mode": result.get("mode"),
+                "tool_calls": len(result.get("tool_calls") or []),
+                "actions": len(result.get("actions_created") or []),
+            },
+        )
+    db.flush()
+
+
 def run_task(db: Session, task_id: uuid.UUID) -> dict:
     task = db.get(AgentTask, task_id)
     if task is None:
@@ -1989,6 +2089,7 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
                 task.result = result
                 task.finished_at = utcnow()
                 db.flush()
+                _persist_chat_reply(db, task, agent, result)
                 events.record_event(
                     db,
                     project_id=task.project_id,
@@ -2070,6 +2171,7 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
             task.result = result
             task.finished_at = utcnow()
             db.flush()
+            _persist_chat_reply(db, task, agent, result)
             events.record_event(
                 db,
                 project_id=task.project_id,

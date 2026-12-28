@@ -44,6 +44,24 @@ function formatProposedValue(key: string, value: unknown): string {
   return String(value);
 }
 
+function formatLegacyFormula(text: string): string {
+  if (!text || !text.includes("gross=")) return text;
+  const pick = (key: string) => {
+    const m = text.match(new RegExp(`${key}=([\\d.]+)`));
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isNaN(n) ? m[1] : `AED ${n.toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+  const parts = [
+    pick("gross") && `Gross ${pick("gross")}`,
+    pick("retention") && `Retention ${pick("retention")}`,
+    pick("advance_recovery") && `Advance recovery ${pick("advance_recovery")}`,
+    pick("vat") && `VAT ${pick("vat")}`,
+    pick("net") && `Net payable ${pick("net")}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : text;
+}
+
 export default function ApprovalsPage() {
   const { project } = useProject();
   const [scope, setScope] = useState<"pending" | "all">("pending");
@@ -195,7 +213,7 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
         subtitle={`${r.request_type.replace(/_/g, " ")} · record version ${r.record_version}`}
         actions={<StatusBadge value={r.status} />}
       >
-        {r.description && <p className="text-sm text-muted">{r.description}</p>}
+        {r.description && <p className="text-sm text-muted">{formatLegacyFormula(r.description)}</p>}
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div className="rounded-lg border border-line px-3 py-2.5">
@@ -207,7 +225,10 @@ function ApprovalDetail({ request, onChanged }: { request: any; onChanged: () =>
               {r.is_override && <Badge tone="neutral">Admin review</Badge>}
             </div>
             {r.current_step_role && (
-              <p className="mt-0.5 text-xs text-muted">Required role: {formatRole(r.current_step_role)}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                Required role: {formatRole(r.current_step_role)}
+                {r.is_override ? " · You are reviewing under Organization Admin override permissions." : ""}
+              </p>
             )}
           </div>
           <div className="rounded-lg border border-line px-3 py-2.5">

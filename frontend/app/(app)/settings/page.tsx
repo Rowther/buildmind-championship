@@ -106,12 +106,13 @@ export default function SettingsPage() {
               <Field label="Status">
                 <select className="input" value={form.status || ""} onChange={(e) => set("status", e.target.value)}>
                   {["planning", "active", "on_hold", "completed", "cancelled"].map((s) => (
-                    <option key={s} value={s}>{s.replace(/_/g, " ")}</option>
+                    <option key={s} value={s}>{s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="Contract value">
+              <Field label="Contract value (overall project)">
                 <input className="input" type="number" step="0.01" value={form.contract_value ?? ""} onChange={(e) => set("contract_value", e.target.value)} />
+                <p className="mt-1 text-[11px] text-muted">Accepted contract sum. Active BOQ package items are tracked separately on the Dashboard and Commercial pages.</p>
               </Field>
               <Field label="Currency">
                 <input className="input" value={form.currency || ""} onChange={(e) => set("currency", e.target.value)} maxLength={3} />

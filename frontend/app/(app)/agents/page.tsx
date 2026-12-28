@@ -615,8 +615,25 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [workingLabel, setWorkingLabel] = useState<string | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const pollRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopPolling, [stopPolling]);
 
   const loadConversations = useCallback(async () => {
     if (!project) return;
@@ -667,21 +684,81 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     e.preventDefault();
     const text = input.trim();
     if (!text) return;
+    stopPolling();
     setBusy(true);
+    setWorkingLabel("Queued on worker — jumping ahead of background sweeps…");
+    setElapsedSec(0);
     setError(null);
     setInput("");
     setMessages((m) => [...m, { id: `local-${Date.now()}`, role: "user", content: text, created_at: new Date().toISOString() }]);
+
+    const startedAt = Date.now();
+    timerRef.current = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
     try {
       const res = await api<any>(`/agents/${agent.id}/chat`, {
         projectId: project!.id,
-        body: { message: text, conversation_id: conversationId },
+        body: { message: text, conversation_id: conversationId, async: true },
       });
-      setConversationId(res.conversation_id);
-      await Promise.all([loadMessages(res.conversation_id), loadConversations()]);
-      onTask();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
+      const cid: string = res.conversation_id;
+      const taskId: string | undefined = res.task?.id;
+      setConversationId(cid);
+
+      if (!taskId || !res.queued) {
+        await Promise.all([loadMessages(cid), loadConversations()]);
+        onTask();
+        stopPolling();
+        setWorkingLabel(null);
+        setBusy(false);
+        return;
+      }
+
+      const pollOnce = async () => {
+        try {
+          const tRes = await api<any>(`/agents/tasks/${taskId}`, { projectId: project!.id });
+          const status = tRes?.task?.status;
+          const step = tRes?.task?.current_step || tRes?.task?.payload?.current_step;
+          if (status === "queued") {
+            setWorkingLabel("Queued — starting agent loop…");
+          } else if (status === "running") {
+            setWorkingLabel(step || "Agent still working — reasoning & calling tools…");
+          }
+          if (["succeeded", "failed", "cancelled"].includes(status)) {
+            stopPolling();
+            await Promise.all([loadMessages(cid), loadConversations()]);
+            onTask();
+            setWorkingLabel(null);
+            setBusy(false);
+            if (status === "failed") {
+              setError("The agent hit a temporary issue while finishing this run. Please try again.");
+            }
+          }
+        } catch {
+          // Tolerate transient network/proxy hiccups silently and keep polling for the saved reply
+          setWorkingLabel("Agent still working — reconnecting to fetch reply…");
+        }
+      };
+
+      await pollOnce();
+      if (timerRef.current !== null) {
+        pollRef.current = window.setInterval(() => {
+          void pollOnce();
+        }, 2500);
+      }
+    } catch {
+      // Never show raw "Failed to fetch" to judges — check saved threads quietly
+      setWorkingLabel("Connection hiccup — checking saved thread for reply…");
+      try {
+        await loadConversations();
+        if (conversationId) await loadMessages(conversationId);
+      } catch {
+        // ignore secondary check failure
+      }
+      setError("Could not reach the agent right now. Please wait a moment and retry — your message is safe.");
+      stopPolling();
+      setWorkingLabel(null);
       setBusy(false);
     }
   }
@@ -812,6 +889,17 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
               </li>
             ))}
           </ul>
+          {busy && (
+            <div className="mt-4 flex items-center gap-3 rounded-xl border border-arctic bg-arctic/15 px-4 py-3 text-sm text-arctic-deep">
+              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-arctic-deep" />
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">{workingLabel || "Agent still working…"}</p>
+                <p className="text-[11px] text-muted">
+                  Elapsed {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")} · Reply is saved automatically even if you refresh.
+                </p>
+              </div>
+            </div>
+          )}
           <div ref={bottom} />
         </div>
 

@@ -158,6 +158,16 @@ def create_request(
             approval_status=request.status.value,
             metadata={"request_type": request_type.value, "approval_request_id": str(request.id)},
         )
+        events.audit(
+            db,
+            organization_id=project.organization_id,
+            action="approval.submitted",
+            resource_type="approval_request",
+            resource_id=str(request.id),
+            project_id=project.id,
+            actor_user_id=requester.id if requester else None,
+            after={"requester_agent_id": str(requester_agent_id) if requester_agent_id else None, "title": title, "request_type": request_type.value},
+        )
     db.flush()
     return request
 
@@ -210,7 +220,7 @@ def _notify_step_reviewers(db: Session, project: Project, request: ApprovalReque
             body=request.description or f"Step {request.current_step}: {step.name}",
             type="approval",
             project_id=project.id,
-            link=f"/projects/{project.id}/approvals/{request.id}",
+            link=f"/approvals?project_id={project.id}",
         )
 
 
@@ -309,7 +319,7 @@ def decide(
             body=comment or f"Decision by {reviewer.full_name}",
             type="approval",
             project_id=project.id,
-            link=f"/projects/{project.id}/approvals/{request.id}",
+            link=f"/approvals?project_id={project.id}",
         )
     events.record_event(
         db,
@@ -326,6 +336,16 @@ def decide(
             "step": request.current_step,
             "decision": comment,
         },
+    )
+    events.audit(
+        db,
+        organization_id=project.organization_id,
+        action=f"approval.{outcome.value}",
+        resource_type="approval_request",
+        resource_id=str(request.id),
+        project_id=project.id,
+        actor_user_id=reviewer.id,
+        after={"title": request.title, "outcome": outcome.value, "status": request.status.value, "comment": comment[:200]},
     )
     db.flush()
     return request
