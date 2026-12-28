@@ -12,10 +12,10 @@ Unlike chatbots that generate unverified text, BuildMind **autonomously investig
 ---
 
 ## 2. The Problem in Dubai / UAE Construction
-Major residential, commercial, and infrastructure projects across Dubai routinely generate thousands of PDF drawings, specifications, variations, WIRs, and correspondence logs. Commercial teams (Quantity Surveyors, Project Managers, Contractors, and Consultants) face three costly failure modes:
-1. **Over-certification & billing leakage:** Claimed IPC quantities exceeding approved WIR inspection evidence slip past manual spreadsheet checks.
-2. **Missed FIDIC time-bars:** Under FIDIC 2017 Clause 20.1, missing a strict 14-day claim notice deadline can forfeit entitlement to additional cost and Extension of Time (EOT).
-3. **Why generic AI fails:** Standard RAG chatbots hallucinate arithmetic, lose track of exact PDF page citations, lack tenant isolation, and cannot be trusted near real AED liabilities.
+The UAE construction sector represents **`$127B–$134B`** in active market value growing at **~4.6%–5.8% CAGR** (*Mordor Intelligence / Ken Research / IMARC*), with **Dubai accounting for ~47%–50%** of output (*Ken Research / Arabian Business*) and a **`$1T+`** broader project pipeline (*Ventures Onsite*). Amid **~8% projected tender price inflation in 2026** (*JLL*), commercial teams face three costly failure modes:
+1. **Over-certification & billing leakage:** Claimed IPC quantities exceeding approved WIR inspection evidence slip past manual spreadsheet checks (`IPC-04`: `AED 70,400` unsupported on a single line item).
+2. **Missed FIDIC time-bars:** Under **FIDIC 2017 Sub-Clause 20.2.1** (28-day standard Notice of Claim time-bar, often tightened to **14 days** in UAE Particular Conditions), missing a notice deadline can forfeit entitlement (*upheld in DIFC Court of Appeal, Panther v. MESC*).
+3. **Why generic AI fails:** Standard RAG chatbots hallucinate arithmetic, lose exact PDF page citations, fall for hidden PDF prompt injections, lack tenant isolation, and cannot be trusted near real AED liabilities.
 
 ---
 
@@ -45,7 +45,7 @@ User Goal / Scheduled Watchdog
   Commercial Ledger (Only updated after human approval & apply)
 ```
 
-In addition, **Project Risk Watchdog** (`TaskType.SCHEDULED`) operates proactively without user prompts, scanning projects for critical Clause 20.1 deadlines (≤ 7 days), IPC-vs-WIR over-claims (with AED exposure), submitted variations, and pending adjustments.
+In addition, **Project Risk Watchdog** (`TaskType.SCHEDULED`) operates proactively without user prompts, scanning projects for critical **FIDIC 2017 Sub-Clause 20.2.1** deadlines (≤ 7 days), IPC-vs-WIR over-claims (with AED exposure), submitted variations, and pending adjustments. BuildMind exposes **20 typed tools** (`search_brain`, `list_documents`, `project_summary`, `list_boq`, `boq_audit`, `list_wir`, `list_mir`, `list_variations`, `list_claims`, `list_drawings`, `list_clauses`, `list_payment_certificates`, `payment_reconciliation`, `propose_boq_adjustment`, `create_task`, `request_specialist`, `list_past_missions`, `spawn_temp_agent`, `draft_correspondence`, `raise_security_alert`).
 
 ---
 
@@ -94,14 +94,18 @@ Measured on December 22, 2026 via `backend/scripts/eval_agents.py` (saved in `do
 
 ---
 
-## 7. Commercialization Plan & Dubai Commitment
-- **Target Customers (Wedge):** Mid-market UAE main contractors, subcontractors, and independent Quantity Surveying consultancies managing AED 20M–500M projects.
-- **Revenue Model:** Per-project SaaS subscription (tiered by contract value / active document brain) + enterprise single-tenant UAE hosting.
+## 7. Commercialization Plan, Competitive Position & Honest Pre-Pilot Status
+- **Target Customers (Wedge):** Mid-market UAE main contractors, subcontractors, and independent Quantity Surveying consultancies managing `AED 20M–500M` projects (30–350 staff). Same re-roleable engine expands to **Law firms, Audit/Finance, Healthcare Compliance, and Procurement/Gov**.
+- **Competitive Gap:** Unlike **Procore** (US AIA-centric, field-first), **Oracle Aconex** (mega-project mail audit, heavy admin), **Autodesk ACC** (BIM/CDE), **Xpedeon/local ERPs** (passive ledger entry), and **generic LLMs** (unsafe arithmetic, no approval gate or injection defense), BuildMind pairs deterministic `Decimal` math with a **20-tool** autonomous loop and `HTTP 403` human approval gating.
+- **Proposed Pricing & Modeled Unit Economics *(Estimates — To Validate in Pilots)*:**
+  - *Starter:* `AED 4,900/project/mo` (`≤ AED 75M`), *Pro:* `AED 7,900/project/mo` (`AED 75M–500M`), *Enterprise / Dedicated UAE:* from `AED 18,000/mo`.
+  - Modeled Pro COGS: `~AED 440–820/mo` (`~AED 180–420` LLM/embeddings + `~AED 260–400` UAE cloud) → **`~89%–94%` modeled gross margin**. One single `AED 70,400` catch covers **~9 months of Project Pro**.
+- **Honest Validation Status:** **Pre-pilot (0 paying users / 0 written LOIs today).** Full technical & security proof is live (`93867d9`, `39/39` pytest, `11/11` evals, live `gemini-helium` **14-tool** run, `VO-002` injection refusal); live contractor/QS pilot outreach is the immediate next milestone.
 - **6-Month Post-Championship Roadmap:**
-  - *Months 1–2:* Establish Dubai trade license & launch 2–3 pilot projects with UAE contractors/QS teams.
+  - *Months 1–2:* Establish Dubai trade license, deploy sovereign UAE HTTPS environment & launch **2–3 pilot projects** (48h assisted onboarding).
   - *Months 3–4:* Upgrade vector storage to `pgvector`, add Arabic/English bilingual contract extraction, and integrate transactional email/WhatsApp alerts for expiring FIDIC deadlines.
-  - *Months 5–6:* Convert pilots to paid annual contracts and expand to Abu Dhabi and Riyadh.
-- **Use of \$150,000 Grant:** Dubai entity setup & UAE cloud hosting (`me-central-1`), Arabic/English construction eval dataset & pilot engineering, and commercial onboarding of the first 10 UAE construction projects.
+  - *Months 5–6:* Convert pilots to paid annual contracts, scale to **10 active UAE organizations**, launch Law/Audit role packs, and expand to Abu Dhabi and Riyadh.
+- **Use of \$150,000 Grant:** Dubai entity setup & UAE cloud hosting (`me-central-1`), Arabic/English construction eval dataset & pilot engineering, and commercial onboarding of the first 10 UAE organizations.
 
 ---
 
