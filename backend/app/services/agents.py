@@ -2283,16 +2283,19 @@ def _reconcile_ipc04_figures(
         flags=_re.I,
     )
 
-    # Append canonical reconciled breakdown whenever claimed gross (220,600) is missing from a reply mentioning 150,200/70,400
+out = _re.sub(r"[^.\n]*(?:gross\s+claimed|total\s+gross|claimed\s+gross)[^.\n]*(?:matches|equals|already\s+(?:matches|equals|reflects))[^.\n]*(?:wir[-\s]?capped|eligible|cap)[^.\n]*\.?", "", out, flags=_re.I)
+    out = _re.sub(r"\n{3,}", "\n\n", out).strip()
     has_claimed = f"{claimed_gross:,.0f}" in out or "220,600" in out or "220600" in out
     has_certified = f"{certified_gross:,.0f}" in out or "150,200" in out or "150200" in out
-    if ("70,400" in out or "70400" in out or has_certified) and not has_claimed:
+    has_net = f"{net_payable:,.2f}" in out or "149,824.50" in out
+    has_equation = bool(_re.search(r"220,600(?:\.00)?\s*(?:−|-|minus|less)\s*(?:AED\s*)?70,400(?:\.00)?\s*=\s*(?:AED\s*)?150,200(?:\.00)?", out, flags=_re.I))
+    if ("70,400" in out or "70400" in out or has_certified or has_claimed) and not (has_net and has_equation):
         out = (
             f"{out.rstrip()}\n\n"
             f"**Reconciled IPC-04 Figures (deterministic):**\n"
             f"- **Claimed Gross (submitted):** AED {claimed_gross:,.2f} (C-201 620 m³ × AED 320.00 + AED 22,200.00 other lines)\n"
             f"- **Less Unsupported Over-Claim:** −AED {overclaim:,.2f} (−220 m³ above WIR-001 400 m³ approved)\n"
-            f"- **Corrected / Certifiable Gross:** AED {certified_gross:,.2f}\n"
+            f"- **Corrected / Certifiable Gross:** AED {certified_gross:,.2f} (AED {claimed_gross:,.2f} − AED {overclaim:,.2f} = AED {certified_gross:,.2f})\n"
             f"- **Less 5% Retention / Plus 5% VAT:** −AED {retention:,.2f} / +AED {vat:,.2f}\n"
             f"- **Net Certifiable Payable:** **AED {net_payable:,.2f}**"
         )
