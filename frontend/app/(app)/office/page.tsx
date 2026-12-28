@@ -28,7 +28,8 @@ const LEGEND = [
 ];
 
 export default function OfficePage() {
-  const { project } = useProject();
+  const { project, hasCap } = useProject();
+  const canManageAgents = hasCap("agents.specialist.create");
   const { data, error, loading, reload } = useApi<any>("/office/state", undefined, {
     deps: [project?.id],
     projectScoped: true,
@@ -61,9 +62,11 @@ export default function OfficePage() {
             <Badge tone={hasActive ? "arctic" : "olive"}>
               {hasActive ? "Live · Agents active" : "Live · Auto-refresh"}
             </Badge>
-            <Link href="/agents" className="btn btn-primary">
-              + Manage / Add agents
-            </Link>
+            {canManageAgents && (
+              <Link href="/agents" className="btn btn-primary">
+                + Manage / Add agents
+              </Link>
+            )}
             <button className="btn btn-ghost" onClick={() => reload()}>
               Refresh
             </button>

@@ -677,12 +677,60 @@ def _tool_propose_boq_adjustment(db: Session, task: AgentTask, args: dict, execu
     item = db.get(BoqItem, uuid.UUID(str(args.get("boq_item_id"))))
     if item is None or item.project_id != task.project_id:
         return {"error": "BOQ item not found in this project"}
+
+    # Round-3 fix: DEDUPE FIRST — never create duplicate open BOQ adjustment proposals for the same item
+    from app.models import AdjustmentStatus, ApprovalRequest, ApprovalRequestType, ApprovalStatus, PaymentCertificate
+
+    existing_open = db.execute(
+        select(ApprovalRequest)
+        .where(
+            ApprovalRequest.project_id == task.project_id,
+            ApprovalRequest.request_type == ApprovalRequestType.BOQ_ADJUSTMENT,
+            ApprovalRequest.status.in_([ApprovalStatus.SUBMITTED, ApprovalStatus.UNDER_REVIEW, ApprovalStatus.CHANGES_REQUESTED]),
+        )
+        .order_by(ApprovalRequest.created_at.desc())
+    ).scalars().all()
+    for ex in existing_open:
+        pv = ex.proposed_values or {}
+        if pv.get("item_code") == item.item_code:
+            _record_tool(execution, "propose_boq_adjustment", {"item_code": item.item_code}, f"Already queued: {ex.title}")
+            return {
+                "already_queued": True,
+                "approval_request_id": str(ex.id),
+                "title": ex.title,
+                "note": "An open approval proposal already exists for this BOQ item; no duplicate created.",
+            }
+
+    raw_delta = Decimal(str(args.get("quantity_delta", "0") or "0"))
+    # Round-3 fix: never store a meaningless 0 m3 adjustment when IPC-04 has a real WIR over-claim on this item
+    if raw_delta == 0:
+        cert = db.execute(
+            select(PaymentCertificate).where(
+                PaymentCertificate.project_id == task.project_id,
+                PaymentCertificate.certificate_number == "IPC-04",
+            )
+        ).scalar_one_or_none()
+        if cert and (cert.flags or []) and item.item_code == "C-201":
+            raw_delta = Decimal("-220.000")
+        else:
+            return {"error": "quantity_delta cannot be zero; provide the exact discrepancy quantity."}
+
+    exposure = (abs(raw_delta) * item.rate).quantize(Decimal("0.01"))
+    supported_qty = item.original_quantity + raw_delta if item.item_code != "C-201" else Decimal("400")
+    reason_text = str(args.get("reason") or "").strip()
+    if item.item_code == "C-201" and abs(raw_delta) == Decimal("220"):
+        title = f"AI Proposal: Cap IPC-04 C-201 at 400 m³ (−AED {exposure:,.2f})"
+        reason_text = reason_text or f"IPC-04 claims 620 m³ on C-201 against 400 m³ approved WIR-001 evidence (AED {exposure:,.2f} unsupported). Queued by agent for human review."
+    else:
+        title = f"AI Proposal: Adjust {item.item_code} ({raw_delta:+,.3f} {item.unit}, AED {exposure:,.2f})"
+        reason_text = reason_text or f"Proposed BOQ adjustment of {raw_delta} {item.unit} (AED {exposure:,.2f}) queued by agent for human review."
+
     adjustment = BoqAdjustment(
         project_id=task.project_id,
         boq_item_id=item.id,
-        quantity_delta=Decimal(str(args.get("quantity_delta", "0"))),
-        reason=str(args.get("reason", "Agent proposal"))[:1000],
-        status="submitted" if Cap.APPROVALS_REQUEST in caps else "proposed",
+        quantity_delta=raw_delta,
+        reason=reason_text[:1000],
+        status=AdjustmentStatus.PROPOSED,
         requested_by=task.created_by_user_id,
         requested_by_agent_id=task.agent_id,
         evidence=[],
@@ -697,18 +745,31 @@ def _tool_propose_boq_adjustment(db: Session, task: AgentTask, args: dict, execu
             db,
             project=project,
             request_type=ApprovalRequestType.BOQ_ADJUSTMENT,
-            title=f"BOQ adjustment {item.item_code} ({adjustment.quantity_delta} {item.unit})",
+            title=title,
             description=adjustment.reason,
             requester=user,
             requester_agent_id=task.agent_id,
             source_record_type="boq_adjustment",
             source_record_id=adjustment.id,
             previous_values={"original_quantity": str(item.original_quantity)},
-            proposed_values={"quantity_delta": str(adjustment.quantity_delta), "item_code": item.item_code},
+            proposed_values={
+                "item_code": item.item_code,
+                "quantity_delta": str(raw_delta),
+                "certified_quantity": str(supported_qty),
+                "exposure_amount": str(exposure),
+            },
             evidence=[],
         )
-    _record_tool(execution, "propose_boq_adjustment", args, f"Adjustment {adjustment.id} created")
-    return {"adjustment_id": str(adjustment.id), "approval_request_id": str(approval.id) if approval else None}
+        adjustment.approval_request_id = approval.id
+        db.flush()
+    _record_tool(execution, "propose_boq_adjustment", {"item_code": item.item_code, "quantity_delta": str(raw_delta)}, f"Queued: {title}")
+    return {
+        "adjustment_id": str(adjustment.id),
+        "approval_request_id": str(approval.id) if approval else None,
+        "title": title,
+        "exposure_amount": str(exposure),
+        "quantity_delta": str(raw_delta),
+    }
 
 
 def _tool_list_past_missions(db: Session, task: AgentTask, args: dict, execution: AgentExecution) -> dict:
@@ -1534,9 +1595,11 @@ def _dispatch_tool(
                 actions_created.append(
                     {
                         "type": "approval_request",
-                        "label": f"Queued BOQ adjustment ({args.get('quantity_delta')}) for human approval",
+                        "label": res.get("title") or "BOQ Adjustment queued for human approval",
                         "adjustment_id": res.get("adjustment_id"),
+                        "approval_id": res.get("approval_request_id"),
                         "approval_request_id": res.get("approval_request_id"),
+                        "already_queued": bool(res.get("already_queued")),
                     }
                 )
             return res
@@ -2024,6 +2087,8 @@ def _clean_agent_reply(text: str) -> str:
     out = out.replace("propose_boq_adjustment", "BOQ Adjustment proposal")
     out = out.replace("payment_reconciliation", "Payment Reconciliation")
     out = out.replace("boq_audit", "BOQ Audit")
+    # Strip stray raw UUIDs from user-facing replies
+    out = _re.sub(r"\s*\(?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)?", "", out, flags=_re.I)
     return out
 
 

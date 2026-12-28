@@ -4,15 +4,28 @@ import Link from "next/link";
 import { PageHeader } from "@/components/AppShell";
 import { useApi } from "@/lib/hooks";
 import { useProject } from "@/lib/project";
+import { useAuth } from "@/lib/auth";
 import { Badge, Card, Empty, ErrorNote, Spinner, StatusBadge, money, when } from "@/components/ui";
 
 export default function SupervisorPage() {
-  const { project } = useProject();
-  const { data: dash, error, loading, reload } = useApi<any>("/dashboard", undefined, { deps: [project?.id] });
-  const { data: pending, reload: reloadPending } = useApi<any>("/approvals/pending", undefined, { deps: [project?.id] });
-  const { data: taskData, reload: reloadTasks } = useApi<any>("/agents/tasks", { mine: false, status: "waiting_approval" }, { deps: [project?.id] });
+  const { project, hasCap, accessReady } = useProject();
+  const { user } = useAuth();
+  const canSupervisor = Boolean(user?.is_platform_admin || hasCap("supervisor.console"));
+  const { data: dash, error, loading, reload } = useApi<any>(canSupervisor ? "/dashboard" : null, undefined, { deps: [project?.id, canSupervisor] });
+  const { data: pending, reload: reloadPending } = useApi<any>(canSupervisor ? "/approvals/pending" : null, undefined, { deps: [project?.id, canSupervisor] });
+  const { data: taskData, reload: reloadTasks } = useApi<any>(canSupervisor ? "/agents/tasks" : null, { mine: false, status: "waiting_approval" }, { deps: [project?.id, canSupervisor] });
 
   if (!project) return <PageHeader title="Supervisor" subtitle="Select a project first." />;
+  if (accessReady && !canSupervisor) {
+    return (
+      <>
+        <PageHeader title="Supervisor desk" subtitle="Everything that needs a human decision, in one place." />
+        <Card title="Restricted access">
+          <Empty>Your current role does not include Supervisor Console access. Ask an organization owner or admin if you need access.</Empty>
+        </Card>
+      </>
+    );
+  }
 
   const agentsWaiting = taskData?.tasks || [];
   const approvals = pending?.requests || [];

@@ -27,7 +27,8 @@ const CATEGORY_LABELS: Record<string, string> = {
 const CATEGORIES = Object.keys(CATEGORY_LABELS);
 
 export default function DocumentsPage() {
-  const { project } = useProject();
+  const { project, hasCap } = useProject();
+  const canUpload = hasCap("documents.upload");
   const params = useSearchParams();
   const { data, error, loading, reload } = useApi<any>("/documents", undefined, { deps: [project?.id] });
   const { data: stats, reload: reloadStats } = useApi<any>("/documents/brain/stats", undefined, { deps: [project?.id] });
@@ -165,7 +166,8 @@ export default function DocumentsPage() {
         <StatBox label="AI model" value={modelLabel} compact />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className={canUpload ? "grid gap-6 lg:grid-cols-3" : "grid gap-6"}>
+        {canUpload && (
         <Card title="Upload" subtitle="PDF, DOCX, XLSX, images and text up to the configured limit">
           <form onSubmit={upload} className="space-y-3">
             <div>
@@ -194,8 +196,9 @@ export default function DocumentsPage() {
             </button>
           </form>
         </Card>
+        )}
 
-        <Card title="Brain search" subtitle="Hybrid keyword + trigram + vector ranking" className="lg:col-span-2">
+        <Card title="Brain search" subtitle="Hybrid keyword + trigram + vector ranking" className={canUpload ? "lg:col-span-2" : ""}>
           <form onSubmit={search} className="mb-4 flex gap-2">
             <input
               className="input"
@@ -289,14 +292,16 @@ export default function DocumentsPage() {
                       >
                         Download
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost !px-2.5 !py-1 text-xs"
-                        disabled={actionId === d.id}
-                        onClick={() => reprocessDoc(d.id)}
-                      >
-                        Reprocess
-                      </button>
+                      {canUpload && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost !px-2.5 !py-1 text-xs"
+                          disabled={actionId === d.id}
+                          onClick={() => reprocessDoc(d.id)}
+                        >
+                          Reprocess
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

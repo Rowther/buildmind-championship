@@ -245,7 +245,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => {
               setLiveStatus({ active_count: 0, active_agents: [] });
               setNotifications([]);
-              logout().then(() => router.replace("/login"));
+              if (typeof window !== "undefined") {
+                window.localStorage.removeItem("buildmind.projectId");
+              }
+              void logout().finally(() => {
+                // Hard full-page navigation clears Next.js router cache so Back never leaks Owner Settings!
+                window.location.replace("/login");
+              });
             }}
           >
             Sign out

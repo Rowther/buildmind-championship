@@ -17,6 +17,12 @@ export default function LoginPage() {
   const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
 
   useEffect(() => {
+    setEmail("");
+    setPassword("");
+    setError(null);
+  }, []);
+
+  useEffect(() => {
     if (ready && user) router.replace("/dashboard");
   }, [ready, user, router]);
 
@@ -103,7 +109,7 @@ export default function LoginPage() {
                 type="password"
                 required
                 className="input"
-                autoComplete="off"
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"

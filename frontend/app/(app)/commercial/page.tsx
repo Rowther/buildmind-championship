@@ -37,7 +37,8 @@ export default function CommercialPage() {
 }
 
 function BoqPanel({ projectId }: { projectId: string }) {
-  const { project } = useProject();
+  const { project, hasCap } = useProject();
+  const canCreateBoq = hasCap("boq.create");
   const { data, error, loading, reload } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [form, setForm] = useState({ item_code: "", description: "", unit: "m2", original_quantity: "", rate: "", discipline: "" });
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -101,6 +102,7 @@ function BoqPanel({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-6">
+      {canCreateBoq && (
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Add BOQ item" subtitle="Original scope baseline">
           <form onSubmit={create} className="space-y-3">
@@ -136,6 +138,7 @@ function BoqPanel({ projectId }: { projectId: string }) {
           </form>
         </Card>
       </div>
+      )}
 
       <Card
         title="Bill of quantities"
@@ -178,6 +181,8 @@ function BoqPanel({ projectId }: { projectId: string }) {
 }
 
 function VariationsPanel({ projectId }: { projectId: string }) {
+  const { hasCap } = useProject();
+  const canCreateVar = hasCap("variations.create");
   const { data, error, loading, reload } = useApi<any>("/variations", undefined, { deps: [projectId] });
   const { data: boq } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [form, setForm] = useState({ title: "", proposed_cost: "", approved_cost: "", quantity_delta: "", boq_item_id: "" });
@@ -226,6 +231,7 @@ function VariationsPanel({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-6">
+      {canCreateVar && (
       <Card title="Raise variation">
         <form onSubmit={create} className="space-y-3">
           <Field label="Title" value={form.title} onChange={(v) => setForm({ ...form, title: v })} required />
@@ -251,6 +257,7 @@ function VariationsPanel({ projectId }: { projectId: string }) {
           </button>
         </form>
       </Card>
+      )}
 
       <Card
         title="Variations"
@@ -285,6 +292,8 @@ function VariationsPanel({ projectId }: { projectId: string }) {
 }
 
 function PaymentsPanel({ projectId }: { projectId: string }) {
+  const { hasCap } = useProject();
+  const canCreatePay = hasCap("payments.create");
   const { data, error, loading, reload } = useApi<any>("/payments", undefined, { deps: [projectId] });
   const { data: boq } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [itemId, setItemId] = useState("");
@@ -335,6 +344,7 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-6">
+      {canCreatePay && (
       <Card title="Interim payment" subtitle="Reconciles claims against WIR evidence and revised quantities">
         <form onSubmit={compute} className="space-y-3">
           <div>
@@ -380,6 +390,7 @@ function PaymentsPanel({ projectId }: { projectId: string }) {
           </div>
         )}
       </Card>
+      )}
 
       <Card title="Payment certificates">
         {error && <ErrorNote>{error}</ErrorNote>}

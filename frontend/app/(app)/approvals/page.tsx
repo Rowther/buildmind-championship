@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/AppShell";
 import { useApi } from "@/lib/hooks";
 import { useProject } from "@/lib/project";
@@ -64,10 +65,18 @@ function formatLegacyFormula(text: string): string {
 
 export default function ApprovalsPage() {
   const { project } = useProject();
+  const params = useSearchParams();
+  const requestParam = params.get("request_id");
   const [scope, setScope] = useState<"pending" | "all">("pending");
   const path = scope === "pending" ? "/approvals/pending" : "/approvals";
   const { data, error, loading, reload } = useApi<any>(path, undefined, { deps: [project?.id, scope] });
   const [selected, setSelected] = useState<any>(null);
+
+  useEffect(() => {
+    if (!requestParam || !data?.requests) return;
+    const match = (data.requests as any[]).find((r) => r.id === requestParam);
+    if (match) setSelected(match);
+  }, [requestParam, data]);
 
   if (!project) return <PageHeader title="Approvals" subtitle="Select a project first." />;
   const isForbidden = !!error && /403|missing capability|not allowed|forbidden|approvals\.view\.all/i.test(error);

@@ -127,6 +127,40 @@ def _self_heal_demo_workspace(db) -> None:
                     )
                 )
 
+        # 3b. Deduplicate any stale/duplicate open BOQ_ADJUSTMENT approvals on MHT-01 (keep exactly 1 clean -220 m3 proposal)
+        from decimal import Decimal
+        from app.models import ApprovalRequest, ApprovalRequestType, ApprovalStatus, BoqAdjustment, AdjustmentStatus
+        dup_aps = db.execute(
+            select(ApprovalRequest)
+            .where(
+                ApprovalRequest.project_id == mht.id,
+                ApprovalRequest.request_type == ApprovalRequestType.BOQ_ADJUSTMENT,
+                ApprovalRequest.status.in_([ApprovalStatus.SUBMITTED, ApprovalStatus.UNDER_REVIEW, ApprovalStatus.CHANGES_REQUESTED]),
+            )
+            .order_by(ApprovalRequest.created_at.desc())
+        ).scalars().all()
+        if dup_aps:
+            keeper = dup_aps[0]
+            for dup in dup_aps[1:]:
+                if dup.source_record_id:
+                    adj = db.get(BoqAdjustment, dup.source_record_id)
+                    if adj is not None and adj.status == AdjustmentStatus.PROPOSED:
+                        db.delete(adj)
+                db.delete(dup)
+            keeper.title = "AI Proposal: Cap IPC-04 C-201 at 400 m³ (−AED 70,400.00)"
+            keeper.description = "IPC-04 claims 620 m³ on C-201 against 400 m³ approved WIR-001 evidence (AED 70,400.00 unsupported). Queued by agent for human review."
+            keeper.proposed_values = {
+                "item_code": "C-201",
+                "quantity_delta": "-220",
+                "certified_quantity": "400",
+                "exposure_amount": "70400.00",
+            }
+            if keeper.source_record_id:
+                k_adj = db.get(BoqAdjustment, keeper.source_record_id)
+                if k_adj is not None:
+                    k_adj.quantity_delta = Decimal("-220.000")
+                    k_adj.reason = keeper.description
+
         # 4. Clean stale [Errno 2] failure summaries from recent activity stream
         bad_events = db.execute(
             select(ProjectEvent).where(

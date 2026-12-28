@@ -62,6 +62,8 @@ function BoqSelect({ value, onChange, items }: { value: string; onChange: (v: st
 }
 
 function WirPanel({ projectId }: { projectId: string }) {
+  const { hasCap } = useProject();
+  const canCreateWir = hasCap("wir.create");
   const { data, error, loading, reload } = useApi<any>("/wir", undefined, { deps: [projectId] });
   const { data: boq } = useApi<any>("/boq", undefined, { deps: [projectId] });
   const [form, setForm] = useState({ wir_number: "", activity: "", unit: "m2", submitted_quantity: "", approved_quantity: "", boq_item_id: "" });
@@ -92,7 +94,8 @@ function WirPanel({ projectId }: { projectId: string }) {
 
   const rows: any[] = data?.wirs || [];
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className={canCreateWir ? "grid gap-6 lg:grid-cols-3" : "grid gap-6"}>
+      {canCreateWir && (
       <Card title="Raise WIR" className="lg:col-span-1">
         <form onSubmit={create} className="space-y-3">
           <Field label="WIR number" value={form.wir_number} onChange={(v) => setForm({ ...form, wir_number: v })} required />
@@ -106,7 +109,8 @@ function WirPanel({ projectId }: { projectId: string }) {
           <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Saving…" : "Record inspection"}</button>
         </form>
       </Card>
-      <Card title="Work inspection requests" className="lg:col-span-2">
+      )}
+      <Card title="Work inspection requests" className={canCreateWir ? "lg:col-span-2" : ""}>
         {error && <ErrorNote>{error}</ErrorNote>}
         {loading && !data && <Spinner />}
         {data && rows.length === 0 && <Empty>No WIRs recorded.</Empty>}

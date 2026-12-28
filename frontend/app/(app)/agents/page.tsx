@@ -89,7 +89,8 @@ function formatTaskType(t?: string): string {
 }
 
 export default function AgentsPage() {
-  const { project } = useProject();
+  const { project, hasCap } = useProject();
+  const canCreateAgent = hasCap("agents.specialist.create");
   const searchParams = useSearchParams();
   const { data, loading, reload } = useApi<any>("/agents", undefined, { deps: [project?.id] });
   const { data: templates } = useApi<any>("/agents/templates", undefined, { deps: [project?.id] });
@@ -103,6 +104,7 @@ export default function AgentsPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [watchdogResult, setWatchdogResult] = useState<any>(null);
+  const [confirmSweep, setConfirmSweep] = useState(false);
 
   const agents: any[] = data?.agents || [];
   const personal = agents.filter((a) => a.kind === "personal");
@@ -194,21 +196,53 @@ export default function AgentsPage() {
         subtitle="Autonomous multi-agent commercial team that investigates on its own, spawns temporary specialists, and queues human-gated approvals."
         actions={
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-olive" disabled={busy} onClick={launchMission}>
-              {busy ? "Launching…" : "Launch Autopilot Mission"}
-            </button>
+            {canCreateAgent && (
+              <button className="btn btn-olive" disabled={busy} onClick={() => setConfirmSweep(true)}>
+                {busy ? "Launching…" : "Launch Autopilot Mission"}
+              </button>
+            )}
             <button className="btn btn-ghost" disabled={busy} onClick={runWatchdog}>
               Risk Watchdog
             </button>
             <Link href="/office" className="btn btn-ghost">
               3D Office
             </Link>
-            <button className="btn btn-primary" onClick={() => setModalMode("create")}>
-              + New agent
-            </button>
+            {canCreateAgent && (
+              <button className="btn btn-primary" onClick={() => setModalMode("create")}>
+                + New agent
+              </button>
+            )}
           </div>
         }
       />
+
+      {confirmSweep && (
+        <div className="mb-4 rounded-xl border border-[#d69a74] bg-[#fdf3ec] p-4 text-sm">
+          <p className="font-semibold text-[#8a4426]">Launch autonomous project sweep?</p>
+          <p className="mt-1 text-xs text-[#6f3319]">
+            This wakes the lead agent to audit IPCs, claims, and documents using live AI tokens. Nothing is approved without human sign-off.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              className="btn btn-olive !px-3 !py-1 text-xs"
+              onClick={() => {
+                setConfirmSweep(false);
+                void launchMission();
+              }}
+            >
+              Confirm &amp; Launch
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost !px-3 !py-1 text-xs"
+              onClick={() => setConfirmSweep(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {watchdogResult && (
         <div className="mb-4">
@@ -741,8 +775,12 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
   }
 
   function startNew() {
+    stopPolling();
     setConversationId(null);
     setMessages([]);
+    setInput("");
+    setWorkingLabel(null);
+    setBusy(false);
     setError(null);
   }
 
@@ -926,7 +964,10 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                           </Badge>
                           <span className="text-ink">{act.label}</span>
                           {act.type === "approval_request" && (
-                            <Link href="/approvals" className="font-medium text-arctic-deep hover:underline">
+                            <Link
+                              href={act.approval_id ? `/approvals?request_id=${act.approval_id}` : "/approvals"}
+                              className="font-medium text-arctic-deep hover:underline"
+                            >
                               {act.already_queued ? "Already queued → Review approval" : "Queued by agent → Review approval"}
                             </Link>
                           )}
@@ -1008,6 +1049,7 @@ function MissionsPanel({
   onLaunch: () => void;
   onViewDraft: (d: any) => void;
 }) {
+  const [confirmOpen, setConfirmOpen] = useState(false);
   return (
     <div className="space-y-4">
       {activeCount > 0 && (
@@ -1034,11 +1076,38 @@ function MissionsPanel({
         title="Autonomous Missions Inbox"
         subtitle="Event-driven missions started automatically on document uploads, IPC submissions, and risk sweeps — no prompt needed."
         actions={
-          <button type="button" className="btn btn-olive !px-3 !py-1.5 text-xs" disabled={busy} onClick={onLaunch}>
+          <button type="button" className="btn btn-olive !px-3 !py-1.5 text-xs" disabled={busy} onClick={() => setConfirmOpen(true)}>
             {busy ? "Starting…" : "Launch sweep"}
           </button>
         }
       >
+        {confirmOpen && (
+          <div className="mb-4 rounded-xl border border-[#d69a74] bg-[#fdf3ec] p-4 text-sm">
+            <p className="font-semibold text-[#8a4426]">Confirm autonomous sweep?</p>
+            <p className="mt-1 text-xs text-[#6f3319]">
+              This will wake the lead agent to audit IPCs, claims, and documents using live AI tokens. Nothing is approved without human sign-off.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="btn btn-olive !px-3 !py-1 text-xs"
+                onClick={() => {
+                  setConfirmOpen(false);
+                  onLaunch();
+                }}
+              >
+                Confirm &amp; Launch
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost !px-3 !py-1 text-xs"
+                onClick={() => setConfirmOpen(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         {missions.length === 0 ? (
           <Empty>No autonomous missions yet. Upload a document, submit an IPC, or click “Launch sweep” to watch the team work hands-free.</Empty>
         ) : (
