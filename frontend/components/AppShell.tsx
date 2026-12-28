@@ -8,6 +8,7 @@ import { useProject } from "@/lib/project";
 import { api, getToken } from "@/lib/api";
 import type { Notification } from "@/lib/types";
 import { Badge, ErrorNote, Spinner } from "./ui";
+import { GuidedTutorial, triggerReplayTutorial } from "./GuidedTutorial";
 
 const NAV: { href: string; label: string; group: string; cap?: string }[] = [
   { href: "/dashboard", label: "Dashboard", group: "Overview" },
@@ -22,6 +23,7 @@ const NAV: { href: string; label: string; group: string; cap?: string }[] = [
   { href: "/notifications", label: "Notifications", group: "Governance" },
   { href: "/audit", label: "Audit Trail", group: "Governance", cap: "audit.view" },
   { href: "/settings", label: "Settings", group: "Governance" },
+  { href: "/tutorial", label: "Tutorial", group: "Help" },
 ];
 
 function formatSidebarRole(roles: string[], isPlatformAdmin: boolean): string {
@@ -266,7 +268,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <button
+            type="button"
             className="btn btn-ghost mt-3 w-full text-xs"
+            onClick={() => {
+              const isOwnerLike = Boolean(user.is_platform_admin || hasCap("supervisor.console") || hasCap("project.manage"));
+              triggerReplayTutorial(user.id, isOwnerLike ? "owner" : "qs");
+              setNavOpen(false);
+            }}
+          >
+            Replay tutorial
+          </button>
+          <button
+            className="btn btn-ghost mt-2 w-full text-xs"
             onClick={() => {
               setLiveStatus({ active_count: 0, active_agents: [] });
               setNotifications([]);
@@ -316,6 +329,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      <GuidedTutorial />
 
       {newProjectOpen && (
         <CreateProjectModal

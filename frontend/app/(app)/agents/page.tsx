@@ -650,11 +650,22 @@ function AgentFormModal({
 
 function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; onEdit: () => void }) {
   const { project } = useProject();
+  const sp = useSearchParams();
   const [conversations, setConversations] = useState<any[]>([]);
   const [convsLoaded, setConvsLoaded] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
+  const prefilledRef = useRef(false);
+
+  useEffect(() => {
+    if (sp.get("prefill") === "hero" && !prefilledRef.current) {
+      prefilledRef.current = true;
+      setInput(
+        "Audit IPC-04 for Marina Heights Tower, check any claim deadline risks, check VO-002 backup for anomalies, and queue the right approval proposal.",
+      );
+    }
+  }, [sp]);
   const [busy, setBusy] = useState(false);
   const [workingLabel, setWorkingLabel] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
