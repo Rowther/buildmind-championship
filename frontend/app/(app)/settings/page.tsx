@@ -534,7 +534,7 @@ function TeamManager({
                     onChange={(e) => changeRole(m.user_id, e.target.value)}
                   >
                     {roleOptions.map((r) => (
-                      <option key={r.key} value={r.key}>{r.name || r.key.replace(/_/g, " ")}</option>
+                      <option key={r.key} value={r.key}>{formatRoleLabel(r.name || r.label || r.key)}</option>
                     ))}
                   </select>
                 ) : (

@@ -18,6 +18,7 @@ export default function NotificationsPage() {
   if (!project) return <PageHeader title="Notifications" subtitle="Select a project first." />;
   const items: any[] = data?.notifications || [];
   const unread = items.filter((n) => !n.read_at);
+  const unreadCount = typeof data?.unread_count === "number" ? data.unread_count : unread.length;
 
   async function markRead(id: string) {
     setBusy(id);
@@ -58,7 +59,7 @@ export default function NotificationsPage() {
 
       {error && <ErrorNote>{error}</ErrorNote>}
 
-      <Card title="Inbox" subtitle={`${unread.length} unread · ${items.length} shown`}>
+      <Card title="Inbox" subtitle={`${unreadCount} unread · ${items.length} shown`}>
         {loading && !data && <Spinner />}
         {data && items.length === 0 && <Empty>You are all caught up.</Empty>}
         <ul className="divide-y divide-line">

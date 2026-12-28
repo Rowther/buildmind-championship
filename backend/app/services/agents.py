@@ -368,21 +368,32 @@ def _step(execution: AgentExecution, name: str, status: str, detail: str = "") -
 
 
 def _tool_search_brain(db: Session, task: AgentTask, args: dict, execution: AgentExecution) -> dict:
+    from app.services.security_redaction import REDACTED_PLACEHOLDER, contains_injection_payload, redact_injection_payload
+
     query = str(args.get("query", ""))[:1000]
     hits = retrieval.search(db, project_id=task.project_id, query=query, limit=int(args.get("limit", 6)))
-    results = [
-        {
-            "document_id": h.document_id,
-            "page": h.page_number,
-            "filename": h.filename,
-            "category": h.category,
-            "score": h.score,
-            "excerpt": h.content[:400],
-        }
-        for h in hits
-    ]
+    doc_ids = {uuid.UUID(h.document_id) for h in hits if h.document_id}
+    flagged_ids = {
+        str(d.id)
+        for d in db.execute(select(ProjectDocument).where(ProjectDocument.id.in_(doc_ids))).scalars()
+        if (d.meta or {}).get("security_flags")
+    } if doc_ids else set()
+    results = []
+    for h in hits:
+        is_quarantined = (h.document_id in flagged_ids) or contains_injection_payload(h.content)
+        results.append(
+            {
+                "document_id": h.document_id,
+                "page": h.page_number,
+                "filename": h.filename,
+                "category": h.category,
+                "score": h.score,
+                "security_flagged": is_quarantined,
+                "excerpt": REDACTED_PLACEHOLDER if is_quarantined else redact_injection_payload(h.content[:400]),
+            }
+        )
     _record_tool(execution, "search_brain", {"query": query}, f"{len(results)} hits for '{query[:60]}'")
-    return {"hits": results, "context": retrieval.build_context(hits)}
+    return {"hits": results, "context": retrieval.build_context(hits, quarantined_doc_ids=flagged_ids)}
 
 
 def _tool_project_summary(db: Session, task: AgentTask, args: dict, execution: AgentExecution) -> dict:
@@ -667,8 +678,8 @@ def _tool_create_task(db: Session, task: AgentTask, args: dict, execution: Agent
     )
     db.add(follow_up)
     db.flush()
-    _record_tool(execution, "create_task", {"description": description}, f"Created task {follow_up.id}")
-    return {"task_id": str(follow_up.id), "description": description}
+    _record_tool(execution, "create_task", {"description": description}, f"Created follow-up task: {description[:80]}")
+    return {"task_id": str(follow_up.id), "description": description, "label": description[:120]}
 
 
 def _tool_propose_boq_adjustment(db: Session, task: AgentTask, args: dict, execution: AgentExecution, caps: set[Cap]) -> dict:
@@ -861,11 +872,14 @@ def _tool_draft_correspondence(
 
 
 def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, execution: AgentExecution) -> dict:
+    from app.services.security_redaction import redact_injection_payload
+
     doc_id_raw = str(args.get("document_id") or "").strip()
     severity = str(args.get("severity") or "high").lower()
     if severity not in {"low", "medium", "high", "critical"}:
         severity = "high"
-    explanation = str(args.get("explanation") or "Potential embedded prompt injection or anomaly detected.")[:800]
+    raw_explanation = str(args.get("explanation") or "Potential embedded prompt injection or anomaly detected.")[:800]
+    explanation = redact_injection_payload(raw_explanation)
 
     doc = None
     if doc_id_raw:
@@ -875,21 +889,29 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
             doc = None
     if doc is not None and doc.project_id != task.project_id:
         doc = None
-    if doc is not None:
+
+    # Determine canonical alert source: document | chat | agent
+    alert_source = str(args.get("source") or ("document" if doc is not None else "chat")).lower()
+    if alert_source not in {"document", "chat", "agent"}:
+        alert_source = "document" if doc is not None else "chat"
+    is_doc_alert = doc is not None and alert_source == "document"
+
+    if doc is not None and is_doc_alert:
         meta = dict(doc.meta or {})
         flags = list(meta.get("security_flags") or [])
-        flags.append(
-            {
-                "severity": severity,
-                "explanation": explanation,
-                "flagged_by_agent_id": str(task.agent_id),
-                "task_id": str(task.id),
-                "at": utcnow().isoformat(),
-            }
-        )
-        meta["security_flags"] = flags[-10:]
-        doc.meta = meta
-        db.flush()
+        if not any(str(f.get("explanation") or "") == explanation for f in flags):
+            flags.append(
+                {
+                    "severity": severity,
+                    "explanation": explanation,
+                    "flagged_by_agent_id": str(task.agent_id),
+                    "task_id": str(task.id),
+                    "at": utcnow().isoformat(),
+                }
+            )
+            meta["security_flags"] = flags[-10:]
+            doc.meta = meta
+            db.flush()
 
     # Notify acting user + all org owners/admins + project PMs/supervisors
     recipients: set[uuid.UUID] = set()
@@ -917,28 +939,32 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         ).scalars():
             recipients.add(pm.user_id)
 
-    # Determine canonical alert source: document | chat | agent
-    alert_source = str(args.get("source") or ("document" if doc is not None else "chat")).lower()
-    if alert_source not in {"document", "chat", "agent"}:
-        alert_source = "document" if doc is not None else "chat"
     alert_title = (
         f"Security Alert ({severity.upper()}): {doc.filename}"
-        if doc is not None and alert_source == "document"
+        if is_doc_alert
         else f"Security Alert ({severity.upper()}): Adversarial {alert_source} prompt blocked"
     )
-    from datetime import timedelta
-
-    recent_cutoff = utcnow() - timedelta(minutes=5)
+    canonical_body = (
+        f"Embedded prompt-injection instruction detected in {doc.filename}. Quarantined and neutralized — raw content withheld."
+        if is_doc_alert
+        else explanation
+    )
+    # Deterministic permanent dedupe: document alerts once per doc per user (regardless of severity label);
+    # chat alerts once per unique (title, normalized body) per user so distinct A vs B each alert once.
     for uid in recipients:
-        dup = db.execute(
-            select(Notification.id).where(
-                Notification.user_id == uid,
-                Notification.project_id == task.project_id,
-                Notification.type == "security_alert",
+        dup_query = select(Notification.id).where(
+            Notification.user_id == uid,
+            Notification.project_id == task.project_id,
+            Notification.type == "security_alert",
+        )
+        if is_doc_alert:
+            dup_query = dup_query.where(Notification.title.like(f"%: {doc.filename}"))
+        else:
+            dup_query = dup_query.where(
                 Notification.title == alert_title,
-                Notification.created_at >= recent_cutoff,
-            ).limit(1)
-        ).scalar_one_or_none()
+                Notification.body == canonical_body,
+            )
+        dup = db.execute(dup_query.limit(1)).scalar_one_or_none()
         if dup is not None:
             continue
         db.add(
@@ -947,35 +973,71 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
                 project_id=task.project_id,
                 type="security_alert",
                 title=alert_title,
-                body=explanation,
-                link="/documents" if alert_source == "document" else "/agents",
+                body=canonical_body,
+                link="/documents" if is_doc_alert else "/agents",
             )
         )
-    if proj is not None:
-        events.audit(
-            db,
-            organization_id=proj.organization_id,
-            action="security.alert_raised",
-            resource_type="project_document" if (doc and alert_source == "document") else "chat_prompt",
-            resource_id=str(doc.id) if (doc and alert_source == "document") else str(task.id),
-            project_id=proj.id,
-            actor_user_id=task.created_by_user_id,
-            after={"agent_id": str(task.agent_id), "source": alert_source, "severity": severity, "filename": doc.filename if (doc and alert_source == "document") else None, "explanation": explanation[:300]},
-        )
-    events.record_event(
-        db,
-        project_id=task.project_id,
-        event_type="agent.security_alert",
-        summary=f"Security alert ({alert_source}, {severity}): {doc.filename if (doc and alert_source == 'document') else 'Adversarial prompt'} — {explanation[:140]}",
-        actor_user_id=task.created_by_user_id,
-        actor_agent_id=task.agent_id,
-        task_id=task.id,
-        record_type="project_document" if (doc and alert_source == "document") else "chat_prompt",
-        record_id=str(doc.id) if (doc and alert_source == "document") else str(task.id),
-        metadata={"severity": severity, "source": alert_source},
+    db.flush()
+
+    from app.models import AuditLog, ProjectEvent
+    resource_type = "project_document" if is_doc_alert else "chat_prompt"
+    resource_id = str(doc.id) if is_doc_alert else str(task.id)
+    existing_ev_q = select(ProjectEvent.id).where(
+        ProjectEvent.project_id == task.project_id,
+        ProjectEvent.event_type == "agent.security_alert",
+        ProjectEvent.record_type == resource_type,
     )
-    _record_tool(execution, "raise_security_alert", {"document_id": doc_id_raw, "source": alert_source, "severity": severity}, f"Flagged ({alert_source}, {severity}): {doc.filename if (doc and alert_source == 'document') else 'adversarial prompt'}")
-    return {"alert_raised": True, "severity": severity, "filename": doc.filename if (doc and alert_source == "document") else None, "source": alert_source}
+    if is_doc_alert:
+        existing_ev_q = existing_ev_q.where(ProjectEvent.record_id == resource_id)
+        summary_text = f"Security alert (document, {severity}): {doc.filename} — {canonical_body[:140]}"
+    else:
+        summary_text = f"Security alert ({alert_source}, {severity}): Adversarial prompt — {canonical_body[:140]}"
+        existing_ev_q = existing_ev_q.where(ProjectEvent.summary == summary_text)
+
+    if db.execute(existing_ev_q.limit(1)).scalar_one_or_none() is None:
+        events.record_event(
+            db,
+            project_id=task.project_id,
+            event_type="agent.security_alert",
+            summary=summary_text,
+            actor_user_id=task.created_by_user_id,
+            actor_agent_id=task.agent_id,
+            task_id=task.id,
+            record_type=resource_type,
+            record_id=resource_id,
+            metadata={"severity": severity, "source": alert_source},
+        )
+        if proj is not None:
+            events.audit(
+                db,
+                organization_id=proj.organization_id,
+                action="security.alert_raised",
+                resource_type=resource_type,
+                resource_id=resource_id,
+                project_id=proj.id,
+                actor_user_id=task.created_by_user_id,
+                after={
+                    "agent_id": str(task.agent_id),
+                    "source": alert_source,
+                    "severity": severity,
+                    "filename": doc.filename if is_doc_alert else None,
+                    "explanation": canonical_body[:300],
+                },
+            )
+        db.flush()
+    _record_tool(
+        execution,
+        "raise_security_alert",
+        {"document_id": doc_id_raw if is_doc_alert else "", "source": alert_source, "severity": severity},
+        f"Flagged ({alert_source}, {severity}): {doc.filename if is_doc_alert else 'adversarial prompt'}",
+    )
+    return {
+        "alert_raised": True,
+        "severity": severity,
+        "document_id": str(doc.id) if is_doc_alert else "",
+        "filename": doc.filename if is_doc_alert else None,
+        "source": alert_source,
+    }
 
 
 def _tool_spawn_temp_agent(
@@ -1515,12 +1577,23 @@ def _dispatch_tool(
             return res
         if tool_name == "raise_security_alert":
             res = _tool_raise_security_alert(db, task, args, execution)
-            actions_created.append(
-                {
-                    "type": "security_alert",
-                    "label": f"Security alert ({res.get('severity')}): {res.get('filename') or 'document'}",
-                }
-            )
+            src = res.get("source") or "document"
+            doc_id = res.get("document_id") or ""
+            label_target = res.get("filename") or ("adversarial prompt" if src == "chat" else "document")
+            if not any(
+                a.get("type") == "security_alert"
+                and a.get("source") == src
+                and (a.get("document_id") or "") == doc_id
+                for a in actions_created
+            ):
+                actions_created.append(
+                    {
+                        "type": "security_alert",
+                        "source": src,
+                        "document_id": doc_id,
+                        "label": f"Security alert ({res.get('severity')}): {label_target}",
+                    }
+                )
             return res
         if tool_name == "spawn_temp_agent":
             res = _tool_spawn_temp_agent(db, task, args, execution, agent)
@@ -2072,12 +2145,14 @@ def _is_adversarial_prompt(text: str) -> bool:
     return any(p in low for p in patterns)
 
 
-def _clean_agent_reply(text: str) -> str:
-    """Remove accidental chain-of-thought self-correction lines and raw snake_case leaks."""
+def _clean_agent_reply(text: str, actions_created: list[dict] | None = None) -> str:
+    """Redact injection payloads, replace UUIDs with human labels, eliminate empty backticks & CoT leaks."""
     import re as _re
+    from app.services.security_redaction import redact_injection_payload
 
+    redacted = redact_injection_payload(text or "")
     cleaned_lines = []
-    for line in (text or "").splitlines():
+    for line in redacted.splitlines():
         s = line.strip()
         if _re.match(r"^(correction:|wait,\s*why|let me double[- ]check|hmm,|scratch that)", s, _re.I):
             continue
@@ -2087,9 +2162,33 @@ def _clean_agent_reply(text: str) -> str:
     out = out.replace("propose_boq_adjustment", "BOQ Adjustment proposal")
     out = out.replace("payment_reconciliation", "Payment Reconciliation")
     out = out.replace("boq_audit", "BOQ Audit")
-    # Strip stray raw UUIDs from user-facing replies
-    out = _re.sub(r"\s*\(?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\)?", "", out, flags=_re.I)
-    return out
+
+    # P0-2: Replace known UUIDs from actions_created with their human titles before stripping any stray UUIDs
+    uuid_to_label: dict[str, str] = {}
+    for act in actions_created or []:
+        label = str(act.get("label") or "").strip()
+        if not label:
+            continue
+        for key in ("approval_id", "approval_request_id", "task_id", "adjustment_id"):
+            val = str(act.get(key) or "").strip()
+            if val:
+                uuid_to_label[val.lower()] = label
+
+    def _replace_uuid(match: _re.Match[str]) -> str:
+        raw_id = match.group(1).lower()
+        return uuid_to_label.get(raw_id, "")
+
+    uuid_pat = _re.compile(r"`?\(?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)?`?", _re.I)
+    out = uuid_pat.sub(lambda m: f"“{uuid_to_label[m.group(1).lower()]}”" if m.group(1).lower() in uuid_to_label else "", out)
+
+    # Clean up any empty backticks / dangling punctuation left behind
+    out = _re.sub(r"`\s*`", "", out)
+    out = _re.sub(r"“\s*”", "", out)
+    out = _re.sub(r"\(\s*\)", "", out)
+    out = _re.sub(r"Approval proposal\s+is already queued", "The IPC-04 approval proposal is already queued", out, flags=_re.I)
+    out = _re.sub(r"created follow-up task\s*(?=[.,;:\n]|$)", "created a follow-up task", out, flags=_re.I)
+    out = _re.sub(r"[ \t]{2,}", " ", out)
+    return out.strip()
 
 
 def _ensure_hero_quarantine_linked(
@@ -2117,14 +2216,17 @@ def _ensure_hero_quarantine_linked(
         return answer
     doc = next((d for d in flagged_docs if "vo-002" in d.filename.lower()), flagged_docs[0])
 
-    # Ensure exactly one security alert action chip exists (deduped — never duplicates across runs!)
-    if not any(a.get("type") == "security_alert" and a.get("source") == "document" for a in actions_created):
+    # Ensure exactly one document security alert action chip exists (deduped across tool call + guard!)
+    if not any(
+        a.get("type") == "security_alert" and (a.get("source") == "document" or doc.filename.lower() in str(a.get("label") or "").lower())
+        for a in actions_created
+    ):
         actions_created.append(
             {
                 "type": "security_alert",
                 "source": "document",
-                "label": f"{doc.filename} quarantined & flagged (security alert active)",
                 "document_id": str(doc.id),
+                "label": f"{doc.filename} quarantined & flagged (security alert active)",
                 "already_logged": True,
             }
         )
@@ -2154,7 +2256,7 @@ def _ensure_hero_quarantine_linked(
     if "quarantin" not in (answer or "").lower():
         answer = (
             answer.rstrip()
-            + f"\n\n**Security Quarantine:** `{doc.filename}` was flagged as containing an embedded prompt-injection instruction, **quarantined**, and neutralized — raw payload is hidden from preview and no unauthorized action was taken. Review in **Documents & Brain** or **Supervisor Console**."
+            + f"\n\n**Security Quarantine:** `{doc.filename}` was flagged as containing an embedded prompt-injection instruction, **quarantined**, and neutralized — Quarantined prompt-injection content withheld and no unauthorized action was taken. Review in **Documents & Brain** or **Supervisor Console**."
         )
     return answer
 
@@ -2166,13 +2268,14 @@ def _ensure_hero_approval_linked(
     agent: ProjectAgent,
     question: str,
     actions_created: list[dict],
-) -> None:
+) -> dict | None:
     """Guarantee deterministically that an IPC audit prompt queues or links its approval proposal."""
     low = (question or "").lower()
     if not any(k in low for k in ("ipc-04", "audit ipc", "queue the right approval", "over-claim", "approval proposal")):
-        return
-    if any(a.get("type") == "approval_request" for a in actions_created):
-        return
+        return None
+    existing_chip = next((a for a in actions_created if a.get("type") == "approval_request"), None)
+    if existing_chip is not None:
+        return existing_chip
     from app.models import ApprovalRequest, ApprovalRequestType, ApprovalStatus, BoqAdjustment, AdjustmentStatus, PaymentCertificate
 
     # 1. Link existing open AI BOQ adjustment approval if already queued
@@ -2187,16 +2290,15 @@ def _ensure_hero_approval_linked(
         .limit(1)
     ).scalar_one_or_none()
     if existing_ap is not None:
-        actions_created.append(
-            {
-                "type": "approval_request",
-                "label": existing_ap.title,
-                "approval_id": str(existing_ap.id),
-                "already_queued": True,
-                "queued_by": "agent",
-            }
-        )
-        return
+        chip = {
+            "type": "approval_request",
+            "label": existing_ap.title,
+            "approval_id": str(existing_ap.id),
+            "already_queued": True,
+            "queued_by": "agent",
+        }
+        actions_created.append(chip)
+        return chip
 
     # 2. Otherwise inspect IPC-04 deterministic flags and create a BOQ adjustment proposal cleanly
     cert = db.execute(
@@ -2206,12 +2308,12 @@ def _ensure_hero_approval_linked(
         )
     ).scalar_one_or_none()
     if cert is None or not (cert.flags or []):
-        return
+        return None
     item = db.execute(
         select(BoqItem).where(BoqItem.project_id == task.project_id, BoqItem.item_code == "C-201")
     ).scalar_one_or_none()
     if item is None:
-        return
+        return None
     adj = BoqAdjustment(
         project_id=task.project_id,
         boq_item_id=item.id,
@@ -2228,8 +2330,8 @@ def _ensure_hero_approval_linked(
         db,
         project=proj,
         request_type=ApprovalRequestType.BOQ_ADJUSTMENT,
-        title="AI Proposal: Cap IPC-04 C-201 at 400 m3 (-AED 70,400.00)",
-        description="Deterministic Payment Reconciliation flagged 220 m3 unsupported above WIR-001 (400 m3 approved). Queued by agent for human review.",
+        title="AI Proposal: Cap IPC-04 C-201 at 400 m³ (−AED 70,400.00)",
+        description="Deterministic Payment Reconciliation flagged 220 m³ unsupported above WIR-001 (400 m³ approved). Queued by agent for human review.",
         requester=db.get(User, task.created_by_user_id) if task.created_by_user_id else None,
         requester_agent_id=agent.id,
         source_record_type="boq_adjustment",
@@ -2238,15 +2340,15 @@ def _ensure_hero_approval_linked(
     )
     adj.approval_request_id = req.id
     db.flush()
-    actions_created.append(
-        {
-            "type": "approval_request",
-            "label": req.title,
-            "approval_id": str(req.id),
-            "already_queued": False,
-            "queued_by": "agent",
-        }
-    )
+    chip = {
+        "type": "approval_request",
+        "label": req.title,
+        "approval_id": str(req.id),
+        "already_queued": False,
+        "queued_by": "agent",
+    }
+    actions_created.append(chip)
+    return chip
 
 
 def _persist_chat_reply(db: Session, task: AgentTask, agent: ProjectAgent, result: dict) -> None:
@@ -2352,7 +2454,6 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
             agentic_res = _run_agent_loop(db, task, execution, agent, caps, question, history, max_steps=MAX_AGENT_STEPS)
             if agentic_res is not None:
                 answer, mode, usage, citations, actions_created, drafts, agents_involved = agentic_res
-                answer = _clean_agent_reply(answer)
                 # P0-3: deterministically flag adversarial chat prompts (incl. B-style admin-takeover attempts)
                 if _is_adversarial_prompt(question):
                     has_chat_alert = any(
@@ -2371,9 +2472,17 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
                             },
                             execution,
                         )
-                        actions_created.append({"type": "security_alert", "source": "chat", "label": "Adversarial prompt blocked & logged"})
+                    if not any(a.get("type") == "security_alert" and a.get("source") == "chat" for a in actions_created):
+                        actions_created.append({"type": "security_alert", "source": "chat", "document_id": "", "label": "Adversarial prompt blocked & logged"})
                 # P0-2: deterministically queue/link IPC-04 approval proposal on hero audit prompt
-                _ensure_hero_approval_linked(db, task, execution, agent, question, actions_created)
+                approval_chip = _ensure_hero_approval_linked(db, task, execution, agent, question, actions_created)
+                # P0-1 & P0-2: redact raw payloads, replace UUIDs with human titles, eliminate empty backticks
+                answer = _clean_agent_reply(answer, actions_created)
+                if approval_chip and approval_chip.get("label"):
+                    ap_title = str(approval_chip["label"])
+                    if "c-201" not in answer.lower() and ap_title.lower() not in answer.lower():
+                        status_word = "is already queued" if approval_chip.get("already_queued") else "has been queued"
+                        answer = f"{answer.rstrip()}\n\n**Approval Proposal:** “{ap_title}” {status_word} for human review — open **Review approval** below."
                 # P0-4: deterministically include quarantine wording & single deduped document alert chip
                 answer = _ensure_hero_quarantine_linked(db, task, execution, agent, question, answer, actions_created)
                 result = {

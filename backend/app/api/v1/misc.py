@@ -157,15 +157,13 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
             ProcessingJob.project_id == project.id, ProcessingJob.status == ProcessingJobStatus.FAILED
         )
     ).scalar_one()
-    docs_with_issues = db.execute(
-        select(func.count(ProjectDocument.id)).where(
-            ProjectDocument.project_id == project.id,
-            ProjectDocument.status.in_([DocumentStatus.FAILED, DocumentStatus.PARTIALLY_SUPPORTED]),
-        )
-    ).scalar_one()
     all_docs = list(db.execute(select(ProjectDocument).where(ProjectDocument.project_id == project.id)).scalars())
     flagged_docs = [d for d in all_docs if (d.meta or {}).get("security_flags")]
-    docs_with_issues += len(flagged_docs)
+    issue_doc_ids = {
+        d.id for d in all_docs
+        if d.status in {DocumentStatus.FAILED, DocumentStatus.PARTIALLY_SUPPORTED} or (d.meta or {}).get("security_flags")
+    }
+    docs_with_issues = len(issue_doc_ids)
 
     open_claims = [c for c in claims if c.status not in {ClaimStatus.CLOSED, ClaimStatus.REJECTED}]
     notice_deadlines = [
@@ -197,6 +195,8 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
         e for e in recent_events if can_view_any_agent or e.actor_agent_id not in private_agent_ids
     ][:15]
 
+    from app.services.security_redaction import redact_injection_payload, redact_obj
+
     discrepancy_alerts: list[dict] = []
     seen_alert_keys: set[tuple[str, str]] = set()
     for d in flagged_docs:
@@ -209,7 +209,7 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
                     "code": "SECURITY_ALERT",
                     "source": "document",
                     "severity": "critical",
-                    "message": f"Document security alert ({d.filename}): {last_flag.get('explanation', 'Suspicious embedded instruction detected.')}",
+                    "message": f"Document security alert ({d.filename}): {redact_injection_payload(str(last_flag.get('explanation', 'Suspicious embedded instruction detected.')))}",
                     "link": "/documents",
                 }
             )
@@ -221,14 +221,15 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
             ProjectEvent.event_type == "agent.security_alert",
         )
         .order_by(ProjectEvent.occurred_at.desc())
-        .limit(12)
+        .limit(20)
     ).scalars()
     for se in sec_events:
         meta = se.event_metadata or {}
         src = str(meta.get("source") or ("document" if se.record_type == "project_document" else "chat")).lower()
         if src == "document":
             continue  # already added from flagged_docs
-        dedupe_k = (src, str(se.summary or "")[:60].lower())
+        clean_summary = redact_injection_payload(se.summary or f"Security alert raised ({src})")
+        dedupe_k = (src, clean_summary[:80].lower())
         if dedupe_k in seen_alert_keys:
             continue
         seen_alert_keys.add(dedupe_k)
@@ -237,7 +238,7 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
                 "code": "SECURITY_ALERT",
                 "source": src,
                 "severity": "critical",
-                "message": se.summary or f"Security alert raised ({src})",
+                "message": clean_summary,
                 "link": "/agents",
             }
         )
@@ -365,7 +366,7 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
             {
                 "id": str(e.id),
                 "event_type": e.event_type,
-                "summary": e.summary,
+                "summary": redact_injection_payload(e.summary),
                 "occurred_at": e.occurred_at.isoformat(),
                 "record_type": e.record_type,
                 "record_id": e.record_id,
@@ -377,11 +378,13 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
 
 
 def _task_brief(task: AgentTask) -> dict:
+    from app.services.security_redaction import redact_injection_payload
+
     return {
         "id": str(task.id),
         "type": task.type.value,
         "status": task.status.value,
-        "summary": str((task.payload or {}).get("message") or (task.payload or {}).get("description") or "")[:120],
+        "summary": redact_injection_payload(str((task.payload or {}).get("message") or (task.payload or {}).get("description") or "")[:120]),
         "created_at": task.created_at.isoformat(),
     }
 
@@ -527,27 +530,35 @@ def office_state(ctx: dict = require(Cap.OFFICE_VIEW)) -> dict:
 
 @router.get("/notifications")
 def list_notifications(ctx: dict = require(Cap.PROJECT_VIEW), unread_only: bool = False) -> dict:
+    from app.services.security_redaction import redact_injection_payload
+
     db: Session = ctx["db"]
     user: User = ctx["user"]
-    project: Project = ctx["project"]
+    unread_count = db.execute(
+        select(func.count(Notification.id)).where(
+            Notification.user_id == user.id,
+            Notification.read_at.is_(None),
+        )
+    ).scalar_one()
     stmt = select(Notification).where(Notification.user_id == user.id)
     if unread_only:
         stmt = stmt.where(Notification.read_at.is_(None))
     rows = db.execute(stmt.order_by(Notification.created_at.desc()).limit(100)).scalars()
     return {
+        "unread_count": unread_count,
         "notifications": [
             {
                 "id": str(n.id),
                 "type": n.type,
-                "title": n.title,
-                "body": n.body,
+                "title": redact_injection_payload(n.title),
+                "body": redact_injection_payload(n.body),
                 "link": n.link,
                 "project_id": str(n.project_id) if n.project_id else None,
                 "read_at": n.read_at.isoformat() if n.read_at else None,
                 "created_at": n.created_at.isoformat(),
             }
             for n in rows
-        ]
+        ],
     }
 
 
@@ -576,6 +587,8 @@ def audit_log(ctx: dict = require(Cap.AUDIT_VIEW), limit: int = 200) -> dict:
     actor_map = {
         u.id: u.full_name for u in db.execute(select(User).where(User.id.in_(actor_ids))).scalars()
     } if actor_ids else {}
+    from app.services.security_redaction import redact_obj
+
     return {
         "entries": [
             {
@@ -586,8 +599,8 @@ def audit_log(ctx: dict = require(Cap.AUDIT_VIEW), limit: int = 200) -> dict:
                 "project_id": str(a.project_id) if a.project_id else None,
                 "actor_user_id": str(a.actor_user_id) if a.actor_user_id else None,
                 "actor_name": actor_map.get(a.actor_user_id, "System") if a.actor_user_id else "System / AI Agent",
-                "before": a.before,
-                "after": a.after,
+                "before": redact_obj(a.before),
+                "after": redact_obj(a.after),
                 "created_at": a.created_at.isoformat(),
             }
             for a in rows

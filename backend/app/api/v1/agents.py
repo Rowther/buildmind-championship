@@ -455,6 +455,8 @@ def get_agent(agent_id: uuid.UUID, ctx: dict = require(Cap.BRAIN_VIEW)) -> dict:
 
 
 def _task_out(task: AgentTask) -> dict:
+    from app.services.security_redaction import redact_injection_payload, redact_obj
+
     return {
         "id": str(task.id),
         "project_id": str(task.project_id),
@@ -466,9 +468,9 @@ def _task_out(task: AgentTask) -> dict:
         "parent_task_id": str(task.parent_task_id) if task.parent_task_id else None,
         "attempts": task.attempts,
         "error": task.error,
-        "payload": task.payload,
-        "current_step": (task.result or {}).get("current_step") if isinstance(task.result, dict) else None,
-        "result_summary": (task.result or {}).get("text", "")[:500] if isinstance(task.result, dict) else "",
+        "payload": redact_obj(task.payload),
+        "current_step": redact_injection_payload((task.result or {}).get("current_step")) if isinstance(task.result, dict) else None,
+        "result_summary": redact_injection_payload((task.result or {}).get("text", "")[:500]) if isinstance(task.result, dict) else "",
         "created_at": task.created_at.isoformat(),
         "started_at": task.started_at.isoformat() if task.started_at else None,
         "finished_at": task.finished_at.isoformat() if task.finished_at else None,
@@ -504,6 +506,8 @@ def list_messages(conversation_id: uuid.UUID, ctx: dict = require(Cap.AGENTS_PER
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.project_id != project.id or conversation.user_id != user.id:
         raise NotFoundError("Conversation not found")
+    from app.services.security_redaction import redact_injection_payload, redact_obj
+
     rows = db.execute(
         select(ConversationMessage).where(ConversationMessage.conversation_id == conversation.id).order_by(ConversationMessage.created_at)
     ).scalars()
@@ -512,9 +516,9 @@ def list_messages(conversation_id: uuid.UUID, ctx: dict = require(Cap.AGENTS_PER
             {
                 "id": str(m.id),
                 "role": m.role.value,
-                "content": m.content,
+                "content": redact_injection_payload(m.content),
                 "citations": m.citations,
-                "structured": m.structured,
+                "structured": redact_obj(m.structured),
                 "created_at": m.created_at.isoformat(),
             }
             for m in rows

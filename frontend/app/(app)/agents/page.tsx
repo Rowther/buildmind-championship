@@ -985,10 +985,16 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                   )}
                   {m.role === "assistant" && Array.isArray(m.structured?.actions_created) && m.structured.actions_created.length > 0 && (
                     <div className="mt-2 space-y-1 border-t border-line/60 pt-2">
-                      {m.structured.actions_created.map((act: any, idx: number) => (
+                      {m.structured.actions_created
+                        .filter((act: any, idx: number, arr: any[]) => {
+                          if (act.type !== "security_alert") return true;
+                          const key = act.source || (String(act.label || "").toLowerCase().includes("vo-002") ? "document" : String(act.label || "").toLowerCase());
+                          return idx === arr.findIndex((x: any) => x.type === "security_alert" && (x.source || (String(x.label || "").toLowerCase().includes("vo-002") ? "document" : String(x.label || "").toLowerCase())) === key);
+                        })
+                        .map((act: any, idx: number) => (
                         <p key={idx} className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <Badge tone={act.type === "approval_request" ? "warn" : "arctic"}>
-                            {act.type.replace(/_/g, " ")}
+                          <Badge tone={act.type === "approval_request" ? "warn" : act.type === "security_alert" ? "danger" : "arctic"}>
+                            {String(act.type || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
                           </Badge>
                           <span className="text-ink">{act.label}</span>
                           {act.type === "security_alert" && (

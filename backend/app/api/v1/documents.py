@@ -215,6 +215,8 @@ def search_documents(q: str, ctx: dict = require(Cap.BRAIN_SEARCH), limit: int =
         d.id for d in db.execute(select(ProjectDocument).where(ProjectDocument.id.in_(doc_ids))).scalars()
         if (d.meta or {}).get("security_flags")
     } if doc_ids else set()
+    from app.services.security_redaction import contains_injection_payload, redact_injection_payload
+
     return {
         "query": q,
         "hits": [
@@ -229,8 +231,18 @@ def search_documents(q: str, ctx: dict = require(Cap.BRAIN_SEARCH), limit: int =
                 "vector_score": h.vector_score,
                 "identifier_score": h.identifier_score,
                 "reasons": h.reasons,
-                "security_flagged": uuid.UUID(h.document_id) in flagged_ids if h.document_id else False,
-                "excerpt": "" if (h.document_id and uuid.UUID(h.document_id) in flagged_ids) else h.content[:800],
+                "security_flagged": (
+                    (bool(h.document_id) and uuid.UUID(h.document_id) in flagged_ids)
+                    or contains_injection_payload(h.content)
+                ),
+                "excerpt": (
+                    ""
+                    if (
+                        (bool(h.document_id) and uuid.UUID(h.document_id) in flagged_ids)
+                        or contains_injection_payload(h.content)
+                    )
+                    else redact_injection_payload(h.content[:800])
+                ),
             }
             for h in hits
         ],
@@ -373,6 +385,8 @@ def create_download_link(document_id: uuid.UUID, ctx: dict = require(Cap.DOCUMEN
     doc = db.get(ProjectDocument, document_id)
     if doc is None or doc.project_id != project.id:
         raise NotFoundError("Document not found")
+    if (doc.meta or {}).get("security_flags"):
+        raise ForbiddenError("This document is quarantined due to an embedded prompt-injection instruction. Download is disabled for safety.")
     if version_id is None:
         version = db.execute(
             select(DocumentVersion).where(DocumentVersion.document_id == doc.id).order_by(DocumentVersion.version_number.desc()).limit(1)

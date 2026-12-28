@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.base import utcnow
 from app.models import AuditLog, Notification, ProjectEvent
+from app.services.security_redaction import redact_injection_payload, redact_obj
 
 
 def record_event(
@@ -43,13 +44,13 @@ def record_event(
         record_id=record_id,
         prev_version=prev_version,
         new_version=new_version,
-        summary=summary,
+        summary=redact_injection_payload(summary),
         discipline=discipline,
-        evidence=evidence or [],
+        evidence=redact_obj(evidence or []),
         approval_status=approval_status,
         causal_predecessor_id=causal_predecessor_id,
         branch_key=branch_key,
-        event_metadata=metadata or {},
+        event_metadata=redact_obj(metadata or {}),
     )
     db.add(event)
     return event
@@ -75,8 +76,8 @@ def audit(
         action=action,
         resource_type=resource_type,
         resource_id=resource_id,
-        before=before,
-        after=after,
+        before=redact_obj(before) if before is not None else None,
+        after=redact_obj(after) if after is not None else None,
         ip_address=ip_address,
     )
     db.add(entry)
@@ -94,7 +95,12 @@ def notify(
     link: str | None = None,
 ) -> Notification:
     note = Notification(
-        user_id=user_id, project_id=project_id, type=type, title=title, body=body, link=link
+        user_id=user_id,
+        project_id=project_id,
+        type=type,
+        title=redact_injection_payload(title),
+        body=redact_injection_payload(body),
+        link=link,
     )
     db.add(note)
     return note

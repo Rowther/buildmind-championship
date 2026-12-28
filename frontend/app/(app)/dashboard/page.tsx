@@ -109,9 +109,9 @@ export default function DashboardPage() {
                   <p className="mt-0.5 text-[11px] text-[#8f2f2f]">IPC-04 · 220 m³ unsupported</p>
                 </div>
                 <div className="rounded-xl border border-[#d69a74]/50 bg-[#fdf3ec]/70 p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8a4426]">Time-bar guarded</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[#8a4426]">Time-bar exposure</p>
                   <p className="mt-1 text-lg font-bold tabular-nums text-[#6f3319]">{money(claims.claimed_amount)}</p>
-                  <p className="mt-0.5 text-[11px] text-[#8a4426]">CLM-001 FIDIC Clause 20.2.1</p>
+                  <p className="mt-0.5 text-[11px] text-[#8a4426]">Protected if notice sent (FIDIC 20.2.1)</p>
                 </div>
                 <div className="rounded-xl border border-arctic/60 bg-arctic/15 p-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-arctic-deep">Variations in review</p>
@@ -160,7 +160,7 @@ export default function DashboardPage() {
               ) : (
                 <ul className="space-y-1.5 text-xs text-muted">
                   <li>• Single-shot text reply only</li>
-                  <li>• Guesses arithmetic inside token stream</li>
+                  <li>• Generates prose without deterministic tool math</li>
                   <li>• Vulnerable to hidden PDF overrides</li>
                   <li>• Cannot queue governed approval chains</li>
                   <li>• No tenant RBAC or record provenance</li>
@@ -180,19 +180,31 @@ export default function DashboardPage() {
                 <Empty>Nothing waiting for your decision.</Empty>
               ) : (
                 <ul className="divide-y divide-line">
-                  {data.approvals.items.map((a: any) => (
+                  {data.approvals.items.map((a: any) => {
+                    const fmtTitle = String(a.title || "").replace(/(\d+\.\d{2})\s*AED\b/, (_, n) =>
+                      `AED ${Number(n).toLocaleString("en-AE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                    );
+                    const fmtType = String(a.request_type || "")
+                      .replace(/_/g, " ")
+                      .replace(/\b\w/g, (c) => c.toUpperCase())
+                      .replace(/\bBoq\b/g, "BOQ")
+                      .replace(/\bIpc\b/g, "IPC")
+                      .replace(/\bWir\b/g, "WIR")
+                      .replace(/\bMir\b/g, "MIR");
+                    return (
                     <li key={a.id} className="flex items-center justify-between gap-3 py-2.5">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{a.title}</p>
+                        <p className="truncate text-sm font-medium">{fmtTitle}</p>
                         <p className="text-xs text-muted">
-                          {a.request_type.replace(/_/g, " ")} · step {a.current_step} · {when(a.submitted_at)}
+                          {fmtType} · Step {a.current_step} · {when(a.submitted_at)}
                         </p>
                       </div>
-                      <Link href="/approvals" className="btn btn-ghost !px-3 !py-1 text-xs">
+                      <Link href={`/approvals?request_id=${a.id}`} className="btn btn-ghost !px-3 !py-1 text-xs">
                         Review
                       </Link>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </Card>

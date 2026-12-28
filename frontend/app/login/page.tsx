@@ -18,9 +18,14 @@ export default function LoginPage() {
   const [bootstrapped, setBootstrapped] = useState<boolean | null>(null);
 
   useEffect(() => {
-    setEmail("");
-    setPassword("");
-    setError(null);
+    const clearFields = () => {
+      setEmail("");
+      setPassword("");
+      setError(null);
+    };
+    clearFields();
+    window.addEventListener("pageshow", clearFields);
+    return () => window.removeEventListener("pageshow", clearFields);
   }, []);
 
   useEffect(() => {
@@ -76,7 +81,7 @@ export default function LoginPage() {
       </div>
 
       <div className="flex items-center justify-center p-8">
-        <form onSubmit={submit} className="card w-full max-w-sm p-7">
+        <form onSubmit={submit} autoComplete="off" className="card w-full max-w-sm p-7">
           <h2 className="text-xl font-semibold">Sign in</h2>
           <p className="mt-1 text-sm text-muted">Use your BuildMind account.</p>
 
@@ -117,7 +122,7 @@ export default function LoginPage() {
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter password"
               />
             </div>
           </div>

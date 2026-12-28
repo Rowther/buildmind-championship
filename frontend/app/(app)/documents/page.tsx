@@ -212,7 +212,7 @@ export default function DocumentsPage() {
           </form>
 
           {hits === null && <Empty>Ask a question to see cited passages from project documents.</Empty>}
-          {hits !== null && hits.length === 0 && <Empty>No matching evidence found for that query. Try a document keyword, clause number, or record code (e.g. IPC-04, retention, C-201).</Empty>}
+          {hits !== null && hits.length === 0 && <Empty>No matching evidence found for that query. Try a document keyword, clause number, or code (e.g. retention, C-201, FIDIC 20.2.1).</Empty>}
           {hits && hits.length > 0 && (
             <ul className="space-y-3">
               {hits.map((h, i) => (
@@ -284,14 +284,23 @@ export default function DocumentsPage() {
                       >
                         View
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost !px-2.5 !py-1 text-xs"
-                        disabled={actionId === d.id}
-                        onClick={() => downloadDoc(d.id)}
-                      >
-                        Download
-                      </button>
+                      {Array.isArray(d.meta?.security_flags) && d.meta.security_flags.length > 0 ? (
+                        <span
+                          className="inline-flex items-center rounded-md border border-[#b84b4b]/40 bg-[#fdf0f0] px-2 py-1 text-[11px] font-medium text-[#8f2f2f]"
+                          title="Download disabled — document is quarantined due to embedded prompt injection."
+                        >
+                          Download blocked
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-ghost !px-2.5 !py-1 text-xs"
+                          disabled={actionId === d.id}
+                          onClick={() => downloadDoc(d.id)}
+                        >
+                          Download
+                        </button>
+                      )}
                       {canUpload && (
                         <button
                           type="button"
