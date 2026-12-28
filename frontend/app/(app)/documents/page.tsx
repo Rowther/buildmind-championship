@@ -212,7 +212,7 @@ export default function DocumentsPage() {
           </form>
 
           {hits === null && <Empty>Ask a question to see cited passages from project documents.</Empty>}
-          {hits !== null && hits.length === 0 && <Empty>No matching passages found.</Empty>}
+          {hits !== null && hits.length === 0 && <Empty>No matching evidence found for that query. Try a document keyword, clause number, or record code (e.g. IPC-04, retention, C-201).</Empty>}
           {hits && hits.length > 0 && (
             <ul className="space-y-3">
               {hits.map((h, i) => (

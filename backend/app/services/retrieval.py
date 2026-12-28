@@ -55,7 +55,7 @@ def _trigram_rows(db: Session, project_id: uuid.UUID, query: str, limit: int) ->
                similarity(bc.content, :q) AS rank
         FROM brain_chunks bc
         JOIN project_documents pd ON pd.id = bc.document_id
-        WHERE bc.project_id = :pid AND similarity(bc.content, :q) > 0.05
+        WHERE bc.project_id = :pid AND similarity(bc.content, :q) > 0.12
         ORDER BY rank DESC
         LIMIT :lim
         """
@@ -110,7 +110,7 @@ def _vector_rows(db: Session, project_id: uuid.UUID, query_vec: list[float], lim
         if embedding is None:
             continue
         score = cosine(query_vec, list(embedding))
-        if score <= 0.02:
+        if score < 0.62:
             continue
         item = dict(row)
         item["rank"] = score
@@ -177,6 +177,16 @@ def search(
     hits = list(merged.values())
     for hit in hits:
         hit.score = round(0.42 * hit.keyword_score + 0.33 * hit.vector_score + 0.25 * hit.identifier_score, 4)
+
+    # P1-5: Require genuine lexical, identifier, or strong semantic relevance — never dump the whole corpus!
+    if identifiers:
+        exact_hits = [h for h in hits if h.identifier_score > 0 or h.keyword_score > 0]
+        if exact_hits:
+            hits = exact_hits
+        else:
+            hits = [h for h in hits if h.vector_score >= 0.72]
+    else:
+        hits = [h for h in hits if h.keyword_score > 0 or h.vector_score >= 0.68]
 
     if category:
         hits = [h for h in hits if h.category == category]
