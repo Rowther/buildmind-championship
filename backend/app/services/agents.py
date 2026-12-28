@@ -2086,7 +2086,8 @@ def _ensure_hero_approval_linked(
         quantity_delta=Decimal("-220.000"),
         reason="IPC-04 claims 620 m3 on C-201 against 400 m3 approved WIR-001 evidence (AED 70,400.00 unsupported). Queued automatically by agent for human review.",
         status=AdjustmentStatus.PROPOSED,
-        proposed_by_agent_id=agent.id,
+        requested_by=task.created_by_user_id,
+        requested_by_agent_id=agent.id,
     )
     db.add(adj)
     db.flush()
@@ -2103,6 +2104,8 @@ def _ensure_hero_approval_linked(
         source_record_id=adj.id,
         proposed_values={"item_code": "C-201", "quantity_delta": "-220", "certified_quantity": "400", "exposure_amount": "70400.00"},
     )
+    adj.approval_request_id = req.id
+    db.flush()
     actions_created.append(
         {
             "type": "approval_request",
