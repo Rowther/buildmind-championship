@@ -3,12 +3,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { fetchProjects } from "./auth";
+import { api } from "./api";
 import type { Project } from "./types";
 
 interface ProjectState {
   ready: boolean;
+  accessReady: boolean;
   projects: Project[];
   project: Project | null;
+  roles: string[];
+  capabilities: string[];
+  hasCap: (cap: string) => boolean;
   selectProject: (id: string) => void;
   reload: () => Promise<void>;
 }
@@ -20,8 +25,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const params = useSearchParams();
   const urlProject = params.get("project_id");
   const [ready, setReady] = useState(false);
+  const [accessReady, setAccessReady] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [roles, setRoles] = useState<string[]>([]);
+  const [capabilities, setCapabilities] = useState<string[]>([]);
 
   const reload = useCallback(async () => {
     try {
@@ -57,8 +65,41 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     [projects, projectId],
   );
 
+  useEffect(() => {
+    if (!project) {
+      setRoles([]);
+      setCapabilities([]);
+      setAccessReady(true);
+      return;
+    }
+    let active = true;
+    setAccessReady(false);
+    api<{ your_roles?: string[]; your_capabilities?: string[] }>(`/projects/${project.id}/roles`, { projectId: project.id })
+      .then((res) => {
+        if (!active) return;
+        setRoles(res.your_roles || []);
+        setCapabilities(res.your_capabilities || []);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRoles([]);
+        setCapabilities([]);
+      })
+      .finally(() => {
+        if (active) setAccessReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project]);
+
+  const capSet = useMemo(() => new Set(capabilities), [capabilities]);
+  const hasCap = useCallback((cap: string) => capSet.has(cap), [capSet]);
+
   return (
-    <ProjectContext.Provider value={{ ready, projects, project, selectProject, reload }}>
+    <ProjectContext.Provider
+      value={{ ready, accessReady, projects, project, roles, capabilities, hasCap, selectProject, reload }}
+    >
       {children}
     </ProjectContext.Provider>
   );

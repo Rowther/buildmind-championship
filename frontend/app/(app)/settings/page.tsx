@@ -9,25 +9,31 @@ import { api } from "@/lib/api";
 import { Badge, Card, Empty, ErrorNote, Table, when } from "@/components/ui";
 
 export default function SettingsPage() {
-  const { project, reload, selectProject } = useProject();
+  const { project, reload, selectProject, hasCap, accessReady } = useProject();
   const { user, organizations } = useAuth();
+  const canManageProject = Boolean(user?.is_platform_admin || hasCap("project.manage"));
+  const canManageTeam = Boolean(user?.is_platform_admin || hasCap("team.manage"));
+  const canConfigApprovals = Boolean(user?.is_platform_admin || hasCap("approvals.configure"));
+  const canCreateProject = Boolean(user?.is_platform_admin || hasCap("project.create"));
   const orgId = project?.organization_id || organizations[0]?.id;
-  const { data: memberData, reload: reloadMembers } = useApi<any>(
+  const { data: memberData, loading: membersLoading, reload: reloadMembers } = useApi<any>(
     project ? `/projects/${project.id}/members` : null,
     undefined,
     { deps: [project?.id] },
   );
   const { data: orgMemberData } = useApi<any>(
-    orgId ? `/orgs/${orgId}/members` : null,
+    orgId && canManageTeam ? `/orgs/${orgId}/members` : null,
     undefined,
-    { projectScoped: false, deps: [orgId] },
+    { projectScoped: false, deps: [orgId, canManageTeam] },
   );
   const { data: roleData } = useApi<any>(project ? `/projects/${project.id}/roles` : null, undefined, {
     deps: [project?.id],
   });
-  const { data: chainData, reload: reloadChains } = useApi<any>("/approvals/chains/config", undefined, {
-    deps: [project?.id],
-  });
+  const { data: chainData, reload: reloadChains } = useApi<any>(
+    canConfigApprovals ? "/approvals/chains/config" : null,
+    undefined,
+    { deps: [project?.id, canConfigApprovals] },
+  );
 
   const [form, setForm] = useState<any>({});
   const [saving, setSaving] = useState(false);
@@ -98,8 +104,12 @@ export default function SettingsPage() {
 
       <div className="grid gap-6 xl:grid-cols-3">
         <form onSubmit={save} className="xl:col-span-2">
-          <Card title="Project profile" subtitle="Visible across the workspace">
-            <div className="grid gap-4 sm:grid-cols-2">
+          <Card
+            title="Project profile"
+            subtitle={canManageProject ? "Visible across the workspace" : "Read-only view — contact an owner or admin to edit project settings"}
+            actions={!canManageProject && accessReady ? <Badge tone="neutral">Read-only</Badge> : undefined}
+          >
+            <fieldset disabled={!canManageProject} className="grid gap-4 sm:grid-cols-2 disabled:opacity-80">
               <Field label="Project name">
                 <input className="input" value={form.name || ""} onChange={(e) => set("name", e.target.value)} required />
               </Field>
@@ -145,12 +155,14 @@ export default function SettingsPage() {
                 <label className="label">Description</label>
                 <textarea className="input min-h-20" value={form.description || ""} onChange={(e) => set("description", e.target.value)} />
               </div>
-            </div>
-            <div className="mt-4">
-              <button className="btn btn-primary" disabled={saving}>
-                {saving ? "Saving…" : "Save changes"}
-              </button>
-            </div>
+            </fieldset>
+            {canManageProject && (
+              <div className="mt-4">
+                <button className="btn btn-primary" disabled={saving}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+              </div>
+            )}
           </Card>
         </form>
 
@@ -173,20 +185,24 @@ export default function SettingsPage() {
             <ChangePassword />
           </Card>
 
-          <Card title="Invite to organization" subtitle="Admin only — assigns org role and optional project role">
-            <InviteForm organizationId={orgId} projectId={project.id} roles={roles} />
-          </Card>
+          {canManageTeam && (
+            <Card title="Invite to organization" subtitle="Admin only — assigns org role and optional project role">
+              <InviteForm organizationId={orgId} projectId={project.id} roles={roles} />
+            </Card>
+          )}
 
-          <Card title="Create project" subtitle="Add a new isolated project workspace">
-            <CreateProjectForm
-              organizationId={orgId}
-              onCreated={async (id) => {
-                await reload();
-                selectProject(id);
-                setNotice("New project created and selected.");
-              }}
-            />
-          </Card>
+          {canCreateProject && (
+            <Card title="Create project" subtitle="Add a new isolated project workspace">
+              <CreateProjectForm
+                organizationId={orgId}
+                onCreated={async (id) => {
+                  await reload();
+                  selectProject(id);
+                  setNotice("New project created and selected.");
+                }}
+              />
+            </Card>
+          )}
         </div>
       </div>
 
@@ -194,14 +210,16 @@ export default function SettingsPage() {
         <TeamManager
           projectId={project.id}
           members={members}
+          membersLoading={membersLoading && !memberData}
           orgMembers={orgMembers}
           roles={roles}
           currentUserId={user?.id}
+          canManageTeam={canManageTeam}
           onChanged={reloadMembers}
         />
       </div>
 
-      {chains.length > 0 && (
+      {canConfigApprovals && chains.length > 0 && (
         <div className="mt-6">
           <ApprovalChainsEditor projectId={project.id} chains={chains} roles={roles} onSaved={reloadChains} />
         </div>
@@ -379,16 +397,20 @@ function CreateProjectForm({ organizationId, onCreated }: { organizationId?: str
 function TeamManager({
   projectId,
   members,
+  membersLoading,
   orgMembers,
   roles,
   currentUserId,
+  canManageTeam,
   onChanged,
 }: {
   projectId: string;
   members: any[];
+  membersLoading?: boolean;
   orgMembers: any[];
   roles: any[];
   currentUserId?: string;
+  canManageTeam: boolean;
   onChanged: () => Promise<void>;
 }) {
   const [userId, setUserId] = useState("");
@@ -446,10 +468,14 @@ function TeamManager({
   }
 
   return (
-    <Card title="Project team" subtitle={`${members.length} member(s)`}>
+    <Card
+      title="Project team"
+      subtitle={membersLoading ? "Loading team…" : `${members.length} member(s)`}
+      actions={!canManageTeam ? <Badge tone="neutral">Read-only</Badge> : undefined}
+    >
       {msg && <div className="mb-3"><ErrorNote>{msg}</ErrorNote></div>}
 
-      {addable.length > 0 && (
+      {canManageTeam && addable.length > 0 && (
         <form onSubmit={addMember} className="mb-4 flex flex-wrap gap-2">
           <select className="input min-w-48 flex-1" value={userId} onChange={(e) => setUserId(e.target.value)} required>
             <option value="">Add org member…</option>
@@ -466,39 +492,47 @@ function TeamManager({
         </form>
       )}
 
-      {members.length === 0 ? (
+      {membersLoading ? (
+        <div className="h-16 animate-pulse rounded-lg bg-ivory/80" />
+      ) : members.length === 0 ? (
         <Empty>No project members.</Empty>
       ) : (
-        <Table head={["Name", "Email", "Role", "Joined", ""]}>
+        <Table head={canManageTeam ? ["Name", "Email", "Role", "Joined", ""] : ["Name", "Email", "Role", "Joined"]}>
           {members.map((m: any) => (
             <tr key={m.user_id} className="border-b border-line/70">
               <td className="px-3 py-2 font-medium">{m.full_name}</td>
               <td className="px-3 py-2 text-muted">{m.email}</td>
               <td className="px-3 py-2">
-                <select
-                  className="input !py-1 text-xs"
-                  value={m.role}
-                  disabled={busy}
-                  onChange={(e) => changeRole(m.user_id, e.target.value)}
-                >
-                  {roleOptions.map((r) => (
-                    <option key={r.key} value={r.key}>{r.name || r.key.replace(/_/g, " ")}</option>
-                  ))}
-                </select>
-              </td>
-              <td className="px-3 py-2 text-muted">{when(m.created_at)}</td>
-              <td className="px-3 py-2 text-right">
-                {m.user_id !== currentUserId && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost !px-2.5 !py-1 text-xs !text-[#8f2f2f]"
+                {canManageTeam ? (
+                  <select
+                    className="input !py-1 text-xs"
+                    value={m.role}
                     disabled={busy}
-                    onClick={() => removeMember(m.user_id)}
+                    onChange={(e) => changeRole(m.user_id, e.target.value)}
                   >
-                    Remove
-                  </button>
+                    {roleOptions.map((r) => (
+                      <option key={r.key} value={r.key}>{r.name || r.key.replace(/_/g, " ")}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <Badge tone="neutral">{m.role.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</Badge>
                 )}
               </td>
+              <td className="px-3 py-2 text-muted">{when(m.created_at)}</td>
+              {canManageTeam && (
+                <td className="px-3 py-2 text-right">
+                  {m.user_id !== currentUserId && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost !px-2.5 !py-1 text-xs !text-[#8f2f2f]"
+                      disabled={busy}
+                      onClick={() => removeMember(m.user_id)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </Table>

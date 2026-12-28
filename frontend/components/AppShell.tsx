@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import type { Notification } from "@/lib/types";
 import { Badge, ErrorNote, Spinner } from "./ui";
 
-const NAV: { href: string; label: string; group: string }[] = [
+const NAV: { href: string; label: string; group: string; cap?: string }[] = [
   { href: "/dashboard", label: "Dashboard", group: "Overview" },
   { href: "/office", label: "Agents Office", group: "Overview" },
   { href: "/timeline", label: "Project Timeline", group: "Overview" },
@@ -18,15 +18,37 @@ const NAV: { href: string; label: string; group: string }[] = [
   { href: "/approvals", label: "Approvals", group: "Control" },
   { href: "/documents", label: "Documents & Brain", group: "Knowledge" },
   { href: "/agents", label: "Agents", group: "Knowledge" },
-  { href: "/supervisor", label: "Supervisor Console", group: "Knowledge" },
+  { href: "/supervisor", label: "Supervisor Console", group: "Knowledge", cap: "supervisor.console" },
   { href: "/notifications", label: "Notifications", group: "Governance" },
-  { href: "/audit", label: "Audit Trail", group: "Governance" },
+  { href: "/audit", label: "Audit Trail", group: "Governance", cap: "audit.view" },
   { href: "/settings", label: "Settings", group: "Governance" },
 ];
 
+function formatSidebarRole(roles: string[], isPlatformAdmin: boolean): string {
+  if (isPlatformAdmin) return "Owner · Admin";
+  const map: Record<string, string> = {
+    org_owner: "Owner",
+    org_admin: "Admin",
+    supervisor: "Supervisor",
+    project_manager: "Project Manager",
+    senior_qs: "Senior QS",
+    qs: "Quantity Surveyor",
+    consultant: "Consultant",
+    resident_engineer: "Resident Engineer",
+    site_engineer: "Site Engineer",
+    document_controller: "Document Controller",
+    contractor_rep: "Contractor Rep",
+    read_only_auditor: "Auditor (Read-Only)",
+  };
+  for (const r of roles) {
+    if (map[r]) return map[r];
+  }
+  return roles[0] ? roles[0].replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Team Member";
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, organizations, logout, ready } = useAuth();
-  const { projects, project, selectProject, reload: reloadProjects, ready: projReady } = useProject();
+  const { projects, project, selectProject, reload: reloadProjects, ready: projReady, roles, hasCap } = useProject();
   const pathname = usePathname();
   const router = useRouter();
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -74,11 +96,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const grouped = useMemo(() => {
     const map = new Map<string, typeof NAV>();
     for (const item of NAV) {
+      if (item.cap && !user?.is_platform_admin && !hasCap(item.cap)) continue;
       if (!map.has(item.group)) map.set(item.group, []);
       map.get(item.group)!.push(item);
     }
     return [...map.entries()];
-  }, []);
+  }, [hasCap, user?.is_platform_admin]);
 
   if (!ready || !projReady) {
     return (
@@ -212,11 +235,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <p className="truncate text-sm font-medium">{user.full_name}</p>
           <p className="truncate text-xs text-muted">{user.email}</p>
-          {user.is_platform_admin && (
-            <div className="mt-2">
-              <Badge tone="arctic">platform admin</Badge>
-            </div>
-          )}
+          <div className="mt-2">
+            <Badge tone={user.is_platform_admin ? "arctic" : "neutral"}>
+              {formatSidebarRole(roles, Boolean(user.is_platform_admin))}
+            </Badge>
+          </div>
           <button
             className="btn btn-ghost mt-3 w-full text-xs"
             onClick={() => {

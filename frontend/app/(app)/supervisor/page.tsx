@@ -112,9 +112,14 @@ export default function SupervisorPage() {
             <ul className="space-y-2">
               {alerts.map((a: any, i: number) => (
                 <li key={i} className="flex items-start gap-2 rounded-lg border border-line px-3 py-2.5">
-                  <Badge tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warn" : a.severity === "medium" ? "neutral" : "arctic"}>
-                    {a.severity || "info"}
-                  </Badge>
+                  <div className="flex shrink-0 flex-col gap-1">
+                    <Badge tone={a.severity === "critical" ? "danger" : a.severity === "high" ? "warn" : a.severity === "medium" ? "neutral" : "arctic"}>
+                      {a.severity || "info"}
+                    </Badge>
+                    {a.source && (
+                      <Badge tone="neutral">{String(a.source).toUpperCase()}</Badge>
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm leading-snug">{a.message || a.title}</p>
                     {a.link && (

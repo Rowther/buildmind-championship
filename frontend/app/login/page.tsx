@@ -34,6 +34,7 @@ export default function LoginPage() {
       await login(email, password);
       router.replace("/dashboard");
     } catch (err: any) {
+      setPassword("");
       setError(err.message || "Login failed");
     } finally {
       setBusy(false);

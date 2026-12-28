@@ -617,6 +617,7 @@ function AgentFormModal({
 function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; onEdit: () => void }) {
   const { project } = useProject();
   const [conversations, setConversations] = useState<any[]>([]);
+  const [convsLoaded, setConvsLoaded] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<any[]>([]);
   const [input, setInput] = useState("");
@@ -650,6 +651,42 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     [project],
   );
 
+  const pollActiveTask = useCallback((taskId: string, cid: string, startedIso?: string) => {
+    stopPolling();
+    setBusy(true);
+    setWorkingLabel("Agent still working — reasoning & calling tools…");
+    const startedMs = startedIso ? new Date(startedIso).getTime() : Date.now();
+    setElapsedSec(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
+    timerRef.current = window.setInterval(() => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
+    }, 1000);
+    const pollOnce = async () => {
+      try {
+        const tRes = await api<any>(`/agents/tasks/${taskId}`, { projectId: project!.id });
+        const status = tRes?.task?.status;
+        const step = tRes?.task?.current_step || tRes?.task?.payload?.current_step;
+        if (status === "queued") setWorkingLabel("Queued — starting agent loop…");
+        else if (status === "running") setWorkingLabel(step || "Agent still working — reasoning & calling tools…");
+        if (["succeeded", "failed", "cancelled"].includes(status)) {
+          stopPolling();
+          await loadMessages(cid);
+          onTask();
+          setWorkingLabel(null);
+          setBusy(false);
+          if (status === "failed") {
+            setError("The agent hit a temporary issue while finishing this run. Please try again.");
+          }
+        }
+      } catch {
+        setWorkingLabel("Agent still working — reconnecting to fetch reply…");
+      }
+    };
+    void pollOnce();
+    pollRef.current = window.setInterval(() => {
+      void pollOnce();
+    }, 2500);
+  }, [project, stopPolling, loadMessages, onTask]);
+
   const loadConversations = useCallback(async (autoLoadLatest = false) => {
     if (!project) return;
     try {
@@ -657,13 +694,31 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
       const list = res.conversations || [];
       setConversations(list);
       if (autoLoadLatest && list.length > 0) {
-        setConversationId(list[0].id);
-        await loadMessages(list[0].id);
+        const latestId = list[0].id;
+        setConversationId(latestId);
+        await loadMessages(latestId);
+        // P0-4: Resume live polling automatically if a task for this thread is still running after refresh!
+        try {
+          const tRes = await api<any>("/agents/tasks", { projectId: project.id, query: { mine: true } });
+          const active = (tRes?.tasks || []).find(
+            (t: any) =>
+              t.type === "chat" &&
+              ["queued", "running"].includes(t.status) &&
+              t.agent_id === agent.id,
+          );
+          if (active) {
+            pollActiveTask(active.id, latestId, active.started_at || active.created_at);
+          }
+        } catch {
+          // ignore secondary task check failure
+        }
       }
     } catch {
       setConversations([]);
+    } finally {
+      setConvsLoaded(true);
     }
-  }, [agent.id, project, loadMessages]);
+  }, [agent.id, project, loadMessages, pollActiveTask]);
 
   useEffect(() => {
     setConversationId(null);
@@ -778,14 +833,16 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
     <div className="space-y-4">
       <Card
         title="Conversations"
-        subtitle={`${conversations.length} saved thread(s)`}
+        subtitle={!convsLoaded ? "Loading saved threads…" : `${conversations.length} saved thread(s)`}
         actions={
           <button type="button" className="btn btn-ghost !px-3 !py-1 text-xs" onClick={startNew}>
             + New chat
           </button>
         }
       >
-        {conversations.length === 0 ? (
+        {!convsLoaded ? (
+          <div className="h-8 animate-pulse rounded-lg bg-ivory/80" />
+        ) : conversations.length === 0 ? (
           <p className="text-xs text-muted">No previous conversations with this agent yet.</p>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -870,7 +927,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
                           <span className="text-ink">{act.label}</span>
                           {act.type === "approval_request" && (
                             <Link href="/approvals" className="font-medium text-arctic-deep hover:underline">
-                              Review approval →
+                              {act.already_queued ? "Already queued → Review approval" : "Queued by agent → Review approval"}
                             </Link>
                           )}
                         </p>
@@ -906,7 +963,7 @@ function ChatPanel({ agent, onTask, onEdit }: { agent: any; onTask: () => void; 
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{workingLabel || "Agent still working…"}</p>
                 <p className="text-[11px] text-muted">
-                  Elapsed {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")} · Reply is saved automatically even if you refresh.
+                  Elapsed {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")}{" · "}Reply is saved automatically even if you refresh.
                 </p>
               </div>
             </div>

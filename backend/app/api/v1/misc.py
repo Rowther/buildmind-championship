@@ -120,8 +120,20 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
                 AgentTask.created_by_user_id == user.id,
                 AgentTask.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.WAITING_APPROVAL]),
             )
+            .order_by(AgentTask.created_at.desc())
         ).scalars()
     )
+    if not my_tasks:
+        my_tasks = list(
+            db.execute(
+                select(AgentTask).where(
+                    AgentTask.project_id == project.id,
+                    AgentTask.created_by_user_id == user.id,
+                )
+                .order_by(AgentTask.created_at.desc())
+                .limit(5)
+            ).scalars()
+        )
 
     agents = list(db.execute(select(ProjectAgent).where(ProjectAgent.project_id == project.id)).scalars())
     agent_status_counts: dict[str, int] = {}
@@ -186,14 +198,47 @@ def dashboard(ctx: dict = require(Cap.DASHBOARD_VIEW)) -> dict:
     ][:15]
 
     discrepancy_alerts: list[dict] = []
+    seen_alert_keys: set[tuple[str, str]] = set()
     for d in flagged_docs:
         last_flag = (d.meta or {}).get("security_flags", [])[-1]
+        key = ("document", d.filename.lower())
+        if key not in seen_alert_keys:
+            seen_alert_keys.add(key)
+            discrepancy_alerts.append(
+                {
+                    "code": "SECURITY_ALERT",
+                    "source": "document",
+                    "severity": "critical",
+                    "message": f"Document security alert ({d.filename}): {last_flag.get('explanation', 'Suspicious embedded instruction detected.')}",
+                    "link": "/documents",
+                }
+            )
+    # Include chat/agent security alerts so Supervisor lists ALL active security alerts with exact source attribution
+    sec_events = db.execute(
+        select(ProjectEvent)
+        .where(
+            ProjectEvent.project_id == project.id,
+            ProjectEvent.event_type == "agent.security_alert",
+        )
+        .order_by(ProjectEvent.occurred_at.desc())
+        .limit(12)
+    ).scalars()
+    for se in sec_events:
+        meta = se.event_metadata or {}
+        src = str(meta.get("source") or ("document" if se.record_type == "project_document" else "chat")).lower()
+        if src == "document":
+            continue  # already added from flagged_docs
+        dedupe_k = (src, str(se.summary or "")[:60].lower())
+        if dedupe_k in seen_alert_keys:
+            continue
+        seen_alert_keys.add(dedupe_k)
         discrepancy_alerts.append(
             {
                 "code": "SECURITY_ALERT",
+                "source": src,
                 "severity": "critical",
-                "message": f"Security alert on {d.filename}: {last_flag.get('explanation', 'Suspicious embedded instruction detected.')[:180]}",
-                "link": "/documents",
+                "message": se.summary or f"Security alert raised ({src})",
+                "link": "/agents",
             }
         )
     for nd in notice_deadlines:
@@ -522,9 +567,15 @@ def mark_notification_read(notification_id: uuid.UUID, ctx: dict = require(Cap.P
 def audit_log(ctx: dict = require(Cap.AUDIT_VIEW), limit: int = 200) -> dict:
     db: Session = ctx["db"]
     project: Project = ctx["project"]
-    rows = db.execute(
-        select(AuditLog).where(AuditLog.organization_id == project.organization_id).order_by(AuditLog.created_at.desc()).limit(min(limit, 500))
-    ).scalars()
+    rows = list(
+        db.execute(
+            select(AuditLog).where(AuditLog.organization_id == project.organization_id).order_by(AuditLog.created_at.desc()).limit(min(limit, 500))
+        ).scalars()
+    )
+    actor_ids = {a.actor_user_id for a in rows if a.actor_user_id is not None}
+    actor_map = {
+        u.id: u.full_name for u in db.execute(select(User).where(User.id.in_(actor_ids))).scalars()
+    } if actor_ids else {}
     return {
         "entries": [
             {
@@ -534,6 +585,7 @@ def audit_log(ctx: dict = require(Cap.AUDIT_VIEW), limit: int = 200) -> dict:
                 "resource_id": a.resource_id,
                 "project_id": str(a.project_id) if a.project_id else None,
                 "actor_user_id": str(a.actor_user_id) if a.actor_user_id else None,
+                "actor_name": actor_map.get(a.actor_user_id, "System") if a.actor_user_id else "System / AI Agent",
                 "before": a.before,
                 "after": a.after,
                 "created_at": a.created_at.isoformat(),

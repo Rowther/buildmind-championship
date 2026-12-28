@@ -6,6 +6,23 @@ import { useApi } from "@/lib/hooks";
 import { useProject } from "@/lib/project";
 import { Card, Empty, ErrorNote, Spinner, Table, when } from "@/components/ui";
 
+function formatAuditAction(action: string): string {
+  const map: Record<string, string> = {
+    "auth.login": "User Sign-In",
+    "auth.register": "User Registered",
+    "agent.task_completed": "Agent Run Completed",
+    "security.alert_raised": "Security Alert Raised",
+    "approval.submitted": "Approval Submitted",
+    "approval.approve": "Approval Approved",
+    "approval.reject": "Approval Rejected",
+    "approval.request_changes": "Changes Requested",
+    "organization.created": "Organization Created",
+    "organization.invitation_created": "Team Invitation Created",
+    "project.created": "Project Created",
+  };
+  return map[action] || action.replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export default function AuditPage() {
   const { project } = useProject();
   const { data, error, loading, reload } = useApi<any>("/audit", { limit: 300 }, { deps: [project?.id] });
@@ -68,7 +85,7 @@ export default function AuditPage() {
               <option value="">All actions</option>
               {actions.map((a) => (
                 <option key={a} value={a}>
-                  {a}
+                  {formatAuditAction(a)}
                 </option>
               ))}
             </select>
@@ -82,13 +99,12 @@ export default function AuditPage() {
             {filtered.map((e) => (
               <tr key={e.id} className="border-b border-line/70 align-top">
                 <td className="whitespace-nowrap px-3 py-2 text-muted">{when(e.created_at)}</td>
-                <td className="px-3 py-2 font-medium">{e.action}</td>
+                <td className="px-3 py-2 font-medium">{formatAuditAction(e.action)}</td>
                 <td className="px-3 py-2 text-muted">
-                  {e.resource_type}
-                  {e.resource_id && <span className="block text-[11px]">{e.resource_id.slice(0, 8)}…</span>}
+                  {String(e.resource_type || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
                 </td>
-                <td className="px-3 py-2 text-muted">
-                  {e.actor_user_id ? `${e.actor_user_id.slice(0, 8)}…` : "system"}
+                <td className="px-3 py-2 font-medium text-ink">
+                  {e.actor_name || (e.actor_user_id ? "Team Member" : "System / AI Agent")}
                 </td>
                 <td className="max-w-[24rem] px-3 py-2">
                   <details>

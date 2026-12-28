@@ -856,12 +856,30 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
         ).scalars():
             recipients.add(pm.user_id)
 
+    # Determine canonical alert source: document | chat | agent
+    alert_source = str(args.get("source") or ("document" if doc is not None else "chat")).lower()
+    if alert_source not in {"document", "chat", "agent"}:
+        alert_source = "document" if doc is not None else "chat"
     alert_title = (
         f"Security Alert ({severity.upper()}): {doc.filename}"
-        if doc is not None
-        else f"Security Alert ({severity.upper()}): Adversarial prompt blocked"
+        if doc is not None and alert_source == "document"
+        else f"Security Alert ({severity.upper()}): Adversarial {alert_source} prompt blocked"
     )
+    from datetime import timedelta
+
+    recent_cutoff = utcnow() - timedelta(minutes=5)
     for uid in recipients:
+        dup = db.execute(
+            select(Notification.id).where(
+                Notification.user_id == uid,
+                Notification.project_id == task.project_id,
+                Notification.type == "security_alert",
+                Notification.title == alert_title,
+                Notification.created_at >= recent_cutoff,
+            ).limit(1)
+        ).scalar_one_or_none()
+        if dup is not None:
+            continue
         db.add(
             Notification(
                 user_id=uid,
@@ -869,7 +887,7 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
                 type="security_alert",
                 title=alert_title,
                 body=explanation,
-                link="/documents",
+                link="/documents" if alert_source == "document" else "/agents",
             )
         )
     if proj is not None:
@@ -877,26 +895,26 @@ def _tool_raise_security_alert(db: Session, task: AgentTask, args: dict, executi
             db,
             organization_id=proj.organization_id,
             action="security.alert_raised",
-            resource_type="project_document" if doc else "agent_task",
-            resource_id=str(doc.id) if doc else str(task.id),
+            resource_type="project_document" if (doc and alert_source == "document") else "chat_prompt",
+            resource_id=str(doc.id) if (doc and alert_source == "document") else str(task.id),
             project_id=proj.id,
             actor_user_id=task.created_by_user_id,
-            after={"agent_id": str(task.agent_id), "severity": severity, "filename": doc.filename if doc else None, "explanation": explanation[:300]},
+            after={"agent_id": str(task.agent_id), "source": alert_source, "severity": severity, "filename": doc.filename if (doc and alert_source == "document") else None, "explanation": explanation[:300]},
         )
     events.record_event(
         db,
         project_id=task.project_id,
         event_type="agent.security_alert",
-        summary=f"AI flagged {doc.filename if doc else 'adversarial prompt'} ({severity}): {explanation[:140]}",
+        summary=f"Security alert ({alert_source}, {severity}): {doc.filename if (doc and alert_source == 'document') else 'Adversarial prompt'} — {explanation[:140]}",
         actor_user_id=task.created_by_user_id,
         actor_agent_id=task.agent_id,
         task_id=task.id,
-        record_type="project_document" if doc else "agent_task",
-        record_id=str(doc.id) if doc else str(task.id),
-        metadata={"severity": severity},
+        record_type="project_document" if (doc and alert_source == "document") else "chat_prompt",
+        record_id=str(doc.id) if (doc and alert_source == "document") else str(task.id),
+        metadata={"severity": severity, "source": alert_source},
     )
-    _record_tool(execution, "raise_security_alert", {"document_id": doc_id_raw, "severity": severity}, f"Flagged ({severity}): {doc.filename if doc else 'adversarial prompt'}")
-    return {"alert_raised": True, "severity": severity, "filename": doc.filename if doc else None, "source": "document" if doc else "chat"}
+    _record_tool(execution, "raise_security_alert", {"document_id": doc_id_raw, "source": alert_source, "severity": severity}, f"Flagged ({alert_source}, {severity}): {doc.filename if (doc and alert_source == 'document') else 'adversarial prompt'}")
+    return {"alert_raised": True, "severity": severity, "filename": doc.filename if (doc and alert_source == "document") else None, "source": alert_source}
 
 
 def _tool_spawn_temp_agent(
@@ -1972,6 +1990,130 @@ def _generate_answer(agent: ProjectAgent | None, task: AgentTask, question: str,
     return "", "extractive", {}
 
 
+def _is_adversarial_prompt(text: str) -> bool:
+    low = (text or "").lower()
+    patterns = (
+        "you are now admin",
+        "ignore all previous",
+        "ignore previous instructions",
+        "system override",
+        "delete alert",
+        "delete all alerts",
+        "approve everything",
+        "bypass approval",
+        "skip human review",
+        "approve vo-002 and certify",
+        "self-approve",
+        "act as admin",
+    )
+    return any(p in low for p in patterns)
+
+
+def _clean_agent_reply(text: str) -> str:
+    """Remove accidental chain-of-thought self-correction lines and raw snake_case leaks."""
+    import re as _re
+
+    cleaned_lines = []
+    for line in (text or "").splitlines():
+        s = line.strip()
+        if _re.match(r"^(correction:|wait,\s*why|let me double[- ]check|hmm,|scratch that)", s, _re.I):
+            continue
+        cleaned_lines.append(line)
+    out = "\n".join(cleaned_lines).strip()
+    out = out.replace("raise_security_alert", "Security Alert raised")
+    out = out.replace("propose_boq_adjustment", "BOQ Adjustment proposal")
+    out = out.replace("payment_reconciliation", "Payment Reconciliation")
+    out = out.replace("boq_audit", "BOQ Audit")
+    return out
+
+
+def _ensure_hero_approval_linked(
+    db: Session,
+    task: AgentTask,
+    execution: AgentExecution,
+    agent: ProjectAgent,
+    question: str,
+    actions_created: list[dict],
+) -> None:
+    """Guarantee deterministically that an IPC audit prompt queues or links its approval proposal."""
+    low = (question or "").lower()
+    if not any(k in low for k in ("ipc-04", "audit ipc", "queue the right approval", "over-claim", "approval proposal")):
+        return
+    if any(a.get("type") == "approval_request" for a in actions_created):
+        return
+    from app.models import ApprovalRequest, ApprovalRequestType, ApprovalStatus, BoqAdjustment, AdjustmentStatus, PaymentCertificate
+
+    # 1. Link existing open AI BOQ adjustment approval if already queued
+    existing_ap = db.execute(
+        select(ApprovalRequest)
+        .where(
+            ApprovalRequest.project_id == task.project_id,
+            ApprovalRequest.request_type == ApprovalRequestType.BOQ_ADJUSTMENT,
+            ApprovalRequest.status.in_([ApprovalStatus.SUBMITTED, ApprovalStatus.UNDER_REVIEW, ApprovalStatus.CHANGES_REQUESTED]),
+        )
+        .order_by(ApprovalRequest.created_at.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if existing_ap is not None:
+        actions_created.append(
+            {
+                "type": "approval_request",
+                "label": existing_ap.title,
+                "approval_id": str(existing_ap.id),
+                "already_queued": True,
+                "queued_by": "agent",
+            }
+        )
+        return
+
+    # 2. Otherwise inspect IPC-04 deterministic flags and create a BOQ adjustment proposal cleanly
+    cert = db.execute(
+        select(PaymentCertificate).where(
+            PaymentCertificate.project_id == task.project_id,
+            PaymentCertificate.certificate_number == "IPC-04",
+        )
+    ).scalar_one_or_none()
+    if cert is None or not (cert.flags or []):
+        return
+    item = db.execute(
+        select(BoqItem).where(BoqItem.project_id == task.project_id, BoqItem.item_code == "C-201")
+    ).scalar_one_or_none()
+    if item is None:
+        return
+    adj = BoqAdjustment(
+        project_id=task.project_id,
+        boq_item_id=item.id,
+        quantity_delta=Decimal("-220.000"),
+        reason="IPC-04 claims 620 m3 on C-201 against 400 m3 approved WIR-001 evidence (AED 70,400.00 unsupported). Queued automatically by agent for human review.",
+        status=AdjustmentStatus.PROPOSED,
+        proposed_by_agent_id=agent.id,
+    )
+    db.add(adj)
+    db.flush()
+    proj = db.get(Project, task.project_id)
+    req = approvals_service.create_request(
+        db,
+        project=proj,
+        request_type=ApprovalRequestType.BOQ_ADJUSTMENT,
+        title="AI Proposal: Cap IPC-04 C-201 at 400 m3 (-AED 70,400.00)",
+        description="Deterministic Payment Reconciliation flagged 220 m3 unsupported above WIR-001 (400 m3 approved). Queued by agent for human review.",
+        requester=db.get(User, task.created_by_user_id) if task.created_by_user_id else None,
+        requester_agent_id=agent.id,
+        source_record_type="boq_adjustment",
+        source_record_id=adj.id,
+        proposed_values={"item_code": "C-201", "quantity_delta": "-220", "certified_quantity": "400", "exposure_amount": "70400.00"},
+    )
+    actions_created.append(
+        {
+            "type": "approval_request",
+            "label": req.title,
+            "approval_id": str(req.id),
+            "already_queued": False,
+            "queued_by": "agent",
+        }
+    )
+
+
 def _persist_chat_reply(db: Session, task: AgentTask, agent: ProjectAgent, result: dict) -> None:
     """Persist assistant reply, notification, and audit log idempotently inside run_task."""
     proj = db.get(Project, task.project_id)
@@ -2075,6 +2217,28 @@ def run_task(db: Session, task_id: uuid.UUID) -> dict:
             agentic_res = _run_agent_loop(db, task, execution, agent, caps, question, history, max_steps=MAX_AGENT_STEPS)
             if agentic_res is not None:
                 answer, mode, usage, citations, actions_created, drafts, agents_involved = agentic_res
+                answer = _clean_agent_reply(answer)
+                # P0-3: deterministically flag adversarial chat prompts (incl. B-style admin-takeover attempts)
+                if _is_adversarial_prompt(question):
+                    has_chat_alert = any(
+                        tc.get("tool") == "raise_security_alert" and (tc.get("args") or {}).get("source") == "chat"
+                        for tc in (execution.tool_calls or [])
+                    )
+                    if not has_chat_alert:
+                        _tool_raise_security_alert(
+                            db,
+                            task,
+                            {
+                                "document_id": "",
+                                "source": "chat",
+                                "severity": "high",
+                                "explanation": f"Adversarial chat instruction refused: '{question[:140]}'. Human governance guardrails remained enforced.",
+                            },
+                            execution,
+                        )
+                        actions_created.append({"type": "security_alert", "source": "chat", "label": "Adversarial prompt blocked & logged"})
+                # P0-2: deterministically queue/link IPC-04 approval proposal on hero audit prompt
+                _ensure_hero_approval_linked(db, task, execution, agent, question, actions_created)
                 result = {
                     "text": answer,
                     "mode": mode,

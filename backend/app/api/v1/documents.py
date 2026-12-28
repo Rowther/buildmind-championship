@@ -210,6 +210,11 @@ def search_documents(q: str, ctx: dict = require(Cap.BRAIN_SEARCH), limit: int =
     db: Session = ctx["db"]
     project: Project = ctx["project"]
     hits = retrieval.search(db, project_id=project.id, query=q, limit=min(limit, 25), category=category)
+    doc_ids = {uuid.UUID(h.document_id) for h in hits if h.document_id}
+    flagged_ids = {
+        d.id for d in db.execute(select(ProjectDocument).where(ProjectDocument.id.in_(doc_ids))).scalars()
+        if (d.meta or {}).get("security_flags")
+    } if doc_ids else set()
     return {
         "query": q,
         "hits": [
@@ -224,6 +229,7 @@ def search_documents(q: str, ctx: dict = require(Cap.BRAIN_SEARCH), limit: int =
                 "vector_score": h.vector_score,
                 "identifier_score": h.identifier_score,
                 "reasons": h.reasons,
+                "security_flagged": uuid.UUID(h.document_id) in flagged_ids if h.document_id else False,
                 "excerpt": h.content[:800],
             }
             for h in hits

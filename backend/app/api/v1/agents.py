@@ -539,6 +539,27 @@ def chat(agent_id: uuid.UUID, payload: dict, ctx: dict = require(Cap.AGENTS_PERS
         raise ConflictError("This agent is not active")
 
     conversation_id = payload.get("conversation_id")
+    # P0-4: Idempotency guard — avoid duplicate queued/running hero threads on double-click or retry
+    if not conversation_id:
+        active_dup = db.execute(
+            select(AgentTask)
+            .where(
+                AgentTask.project_id == project.id,
+                AgentTask.agent_id == agent.id,
+                AgentTask.created_by_user_id == user.id,
+                AgentTask.type == TaskType.CHAT,
+                AgentTask.status.in_([TaskStatus.QUEUED, TaskStatus.RUNNING]),
+            )
+            .order_by(AgentTask.created_at.desc())
+        ).scalars().all()
+        for existing_t in active_dup:
+            if str((existing_t.payload or {}).get("message", "")).strip() == message and existing_t.conversation_id is not None:
+                return {
+                    "conversation_id": str(existing_t.conversation_id),
+                    "task": _task_out(existing_t),
+                    "queued": True,
+                    "deduplicated": True,
+                }
     if conversation_id:
         conversation = db.get(Conversation, uuid.UUID(str(conversation_id)))
         if conversation is None or conversation.project_id != project.id or conversation.user_id != user.id:

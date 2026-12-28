@@ -223,11 +223,17 @@ export default function DocumentsPage() {
                       {h.filename || h.document_id}
                     </button>
                     <div className="flex items-center gap-1.5">
-                      {typeof h.score === "number" && <Badge tone="neutral">{h.score.toFixed(2)}</Badge>}
-                      {h.page_number && <Badge tone="arctic">page {h.page_number}</Badge>}
+                      {h.security_flagged && <Badge tone="danger">Quarantined</Badge>}
+                      {h.page_number && <Badge tone="arctic">Page {h.page_number}</Badge>}
                     </div>
                   </div>
-                  <p className="mt-1 text-sm text-muted">{h.excerpt || h.snippet}</p>
+                  {h.security_flagged ? (
+                    <p className="mt-1.5 rounded-md border border-[#b84b4b]/40 bg-[#fdf0f0] px-2.5 py-1.5 text-xs font-medium text-[#8f2f2f]">
+                      Security quarantine: This document contains an embedded prompt-injection instruction. Raw text is hidden from preview to keep reviewers safe.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm text-muted">{h.excerpt || h.snippet}</p>
+                  )}
                 </li>
               ))}
             </ul>
@@ -236,7 +242,7 @@ export default function DocumentsPage() {
       </div>
 
       <div className="mt-6">
-        <Card title="Documents" subtitle={`${docs.length} document(s)`}>
+        <Card title="Documents" subtitle={loading && !data ? "Loading documents…" : `${docs.length} document(s)`}>
           {error && <ErrorNote>{error}</ErrorNote>}
           {loading && !data && <Spinner />}
           {data && docs.length === 0 && <Empty>No documents uploaded yet.</Empty>}
